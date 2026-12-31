@@ -28,6 +28,7 @@ body {
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
+  overflow-x: hidden;
 }
 
 /* Header */
@@ -1158,12 +1159,168 @@ body {
 
 @media (max-width: 980px) {
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .left-col, .right-col {
+    min-width: 0;
   }
   .preview-card {
-    position: static;
+    position: sticky;
+    top: 60px;
+    z-index: 30;
+    padding: 14px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
   }
   .preview-stage {
-    height: 195px;
+    height: 165px;
+    padding: 10px;
+  }
+}
+
+@media (max-width: 600px) {
+  .topbar {
+    padding: 13px 14px;
+  }
+  .brand {
+    gap: 10px;
+  }
+  .brand-logo {
+    height: 1.08rem;
+  }
+  .brand-divider {
+    height: 1.15rem;
+  }
+  .brand h1 {
+    font-size: 1.02rem;
+  }
+
+  .layout {
+    margin: 12px auto 44px;
+    padding: 0 12px;
+    gap: 14px;
+  }
+  .card {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .card + .card {
+    margin-top: 14px;
+  }
+  .section-header {
+    margin-bottom: 10px;
+  }
+  .section-title {
+    font-size: 0.92rem;
+  }
+
+  /* Compact sticky preview on phone so customer sees live changes while scrolling fonts/styles */
+  .preview-card {
+    top: 48px;
+    padding: 10px 12px;
+  }
+  .preview-card .section-header {
+    margin-bottom: 8px;
+  }
+  .preview-stage {
+    height: 130px;
+    padding: 8px;
+  }
+  .preview-toolbar {
+    margin-top: 8px;
+  }
+  .meta-chip {
+    font-size: 0.68rem;
+    padding: 3px 7px;
+  }
+
+  /* Prevent iOS zoom on focus & stack name input nicely */
+  .text-input, .select-input, .textarea-input {
+    font-size: 16px;
+  }
+  .input-row {
+    grid-template-columns: 1fr;
+  }
+  .name-input-big {
+    font-size: 1.05rem;
+    padding: 11px 13px;
+  }
+  .sliders-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  /* 2 neat columns for Styles & 63 Fonts on mobile */
+  .style-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .style-card {
+    padding: 9px 10px;
+  }
+  .style-name {
+    font-size: 0.78rem;
+  }
+  .style-desc {
+    font-size: 0.66rem;
+  }
+
+  .font-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-height: 360px;
+  }
+  .font-card {
+    padding: 8px 9px;
+    min-height: 78px;
+  }
+  .font-sample {
+    font-size: 1.15rem;
+  }
+
+  /* Gradient stop editor & Angle row on mobile */
+  .grad-stop-row {
+    grid-template-columns: 32px 1fr 44px 30px;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  /* Height grid & 19x15 cm Sheet Simulator on mobile */
+  .height-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .height-card {
+    padding: 9px 10px;
+  }
+  .height-title {
+    font-size: 0.8rem;
+  }
+  .dim-main {
+    font-size: 0.9rem;
+  }
+  .sheet-sim-body {
+    grid-template-columns: 112px 1fr;
+    gap: 10px;
+  }
+  #sheetLayoutSvg {
+    width: 112px;
+    height: 142px;
+  }
+  .sheet-sim-head {
+    flex-wrap: wrap;
+    font-size: 0.76rem;
+  }
+
+  /* Spec summary clean vertical rows on narrow phones */
+  .spec-row {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .spec-val {
+    text-align: left;
+  }
+  .color-dots-inline {
+    justify-content: flex-start;
   }
 }
