@@ -44,7 +44,7 @@ const state = {
   heightPresetId: 'h-20',
   heightCm: 2.0,
   selectedSizes: [
-    { id: 'sz_init_1', presetId: 'h-20', heightCm: 2.0, desc: 'Untuk Tumbler, Botol & Laptop' }
+    { id: 'sz_init_1', presetId: 'h-20', heightCm: 2.0, desc: 'Untuk Tumbler, Botol & Laptop', targetQty: null }
   ],
   aspectRatio: 3.4, // dihitung otomatis dari bounding box SVG
   // UI State
@@ -511,106 +511,277 @@ function getActiveSizesList() {
   }];
 }
 
-// Pack a single rectangle (w, h) into an area (areaW, areaH) trying 0° and 90° + remainder strip!
-function packIntoRect(areaX, areaY, areaW, areaH, itemW, itemH, gap) {
-  const tryOrient = (bw, bh, rotated) => {
-    const cols = Math.floor((areaW + gap) / (bw + gap));
-    const rows = Math.floor((areaH + gap) / (bh + gap));
-    if (cols <= 0 || rows <= 0) return { count: 0, rects: [] };
+// Simple single-orientation grid fill helper
+function fillGrid(x, y, w, h, bw, bh, gap, rotated) {
+  const cols = Math.floor((w + gap) / (bw + gap));
+  const rows = Math.floor((h + gap) / (bh + gap));
+  if (cols <= 0 || rows <= 0) {
+    return { rects: [], usedW: 0, usedH: 0 };
+  }
+  const rects = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      rects.push({
+        x: x + c * (bw + gap),
+        y: y + r * (bh + gap),
+        w: bw,
+        h: bh,
+        rotated
+      });
+    }
+  }
+  return {
+    rects,
+    usedW: cols * bw + (cols - 1) * gap,
+    usedH: rows * bh + (rows - 1) * gap
+  };
+}
 
-    const rects = [];
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        rects.push({
-          x: areaX + c * (bw + gap),
-          y: areaY + r * (bh + gap),
-          w: bw,
-          h: bh,
-          rotated
-        });
-      }
+// Pack a single rectangle (itemW, itemH) into (areaX, areaY, areaW, areaH)
+// Checks 0° & 90°, plus both right & bottom remainder strips with rotation, AND returns leftover empty spaces!
+function packIntoRect(areaX, areaY, areaW, areaH, itemW, itemH, gap) {
+  const evaluate = (bw, bh, rotated, splitMode) => {
+    const main = fillGrid(areaX, areaY, areaW, areaH, bw, bh, gap, rotated);
+    if (!main.rects.length) {
+      return { count: 0, rects: [], leftovers: [{ x: areaX, y: areaY, w: areaW, h: areaH }] };
     }
 
-    // Check right remainder strip with flipped orientation (like the 3 vertical small stickers in the top-right corner!)
-    const usedW = cols * bw + (cols - 1) * gap;
-    const remW = areaW - usedW - gap;
-    if (remW >= bh) {
-      const remCols = Math.floor((remW + gap) / (bh + gap));
-      const remRows = Math.floor((areaH + gap) / (bw + gap));
-      for (let r = 0; r < remRows; r++) {
-        for (let c = 0; c < remCols; c++) {
-          rects.push({
-            x: areaX + usedW + gap + c * (bh + gap),
-            y: areaY + r * (bw + gap),
-            w: bh,
-            h: bw,
-            rotated: !rotated
-          });
+    const rects = [...main.rects];
+    const leftovers = [];
+
+    // Two ways to partition remaining space:
+    // splitMode 'right-tall': Right strip gets full areaH; Bottom strip gets main.usedW
+    // splitMode 'bottom-wide': Bottom strip gets full areaW; Right strip gets main.usedH
+    const remRightX = areaX + main.usedW + gap;
+    const remRightW = areaW - main.usedW - gap;
+    const remBottomY = areaY + main.usedH + gap;
+    const remBottomH = areaH - main.usedH - gap;
+
+    const subAreas = [];
+    if (splitMode === 'right-tall') {
+      if (remRightW > 0.05) subAreas.push({ x: remRightX, y: areaY, w: remRightW, h: areaH });
+      if (remBottomH > 0.05) subAreas.push({ x: areaX, y: remBottomY, w: main.usedW, h: remBottomH });
+    } else {
+      if (remBottomH > 0.05) subAreas.push({ x: areaX, y: remBottomY, w: areaW, h: remBottomH });
+      if (remRightW > 0.05) subAreas.push({ x: remRightX, y: areaY, w: remRightW, h: main.usedH });
+    }
+
+    // Try packing flipped orientation into each sub-area, and record any remaining leftover space
+    subAreas.forEach(sa => {
+      const subFlip = fillGrid(sa.x, sa.y, sa.w, sa.h, bh, bw, gap, !rotated);
+      if (subFlip.rects.length > 0) {
+        rects.push(...subFlip.rects);
+        const rw = sa.w - subFlip.usedW - gap;
+        const rh = sa.h - subFlip.usedH - gap;
+        if (rw > 0.05) leftovers.push({ x: sa.x + subFlip.usedW + gap, y: sa.y, w: rw, h: sa.h });
+        if (rh > 0.05) leftovers.push({ x: sa.x, y: sa.y + subFlip.usedH + gap, w: subFlip.usedW, h: rh });
+      } else {
+        leftovers.push(sa);
+      }
+    });
+
+    return { count: rects.length, rects, leftovers };
+  };
+
+  const candidates = [
+    evaluate(itemW, itemH, false, 'right-tall'),
+    evaluate(itemW, itemH, false, 'bottom-wide'),
+    evaluate(itemH, itemW, true, 'right-tall'),
+    evaluate(itemH, itemW, true, 'bottom-wide')
+  ];
+
+  // Pick candidate with highest sticker count (tie-breaker: larger total leftover area for smaller stickers)
+  candidates.sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    const areaA = a.leftovers.reduce((s, r) => s + r.w * r.h, 0);
+    const areaB = b.leftovers.reduce((s, r) => s + r.w * r.h, 0);
+    return areaB - areaA;
+  });
+
+  return candidates[0];
+}
+
+// Place up to `limit` items of (itemW, itemH) into a list of freeRects using guillotine splitting (with 0°/90° rotation)
+function placeLimitedIntoFreeRects(freeRects, itemW, itemH, limit, gap) {
+  const placed = [];
+  let rectsPool = freeRects.map(r => ({ ...r }));
+
+  // Sort free rects top-to-bottom, left-to-right for tidy visual layout
+  const sortPool = () => {
+    rectsPool.sort((a, b) => (Math.abs(a.y - b.y) > 0.05 ? a.y - b.y : a.x - b.x));
+  };
+
+  for (let n = 0; n < limit; n++) {
+    sortPool();
+    let bestIdx = -1;
+    let bestOrient = null;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < rectsPool.length; i++) {
+      const fr = rectsPool[i];
+      const tries = [
+        { bw: itemW, bh: itemH, rotated: false },
+        { bw: itemH, bh: itemW, rotated: true }
+      ];
+      for (const t of tries) {
+        if (fr.w + 0.001 >= t.bw && fr.h + 0.001 >= t.bh) {
+          // Prefer snug fit (Best Short Side Fit) while favoring top-left placement
+          const shortLeft = Math.min(fr.w - t.bw, fr.h - t.bh);
+          const score = fr.y * 0.5 + shortLeft;
+          if (score < bestScore) {
+            bestScore = score;
+            bestIdx = i;
+            bestOrient = t;
+          }
         }
       }
     }
 
-    return { count: rects.length, rects };
-  };
+    if (bestIdx === -1) break; // No more space in 1 sheet!
 
-  const optNormal = tryOrient(itemW, itemH, false);
-  const optRotated = tryOrient(itemH, itemW, true);
-  return optRotated.count > optNormal.count ? optRotated : optNormal;
+    const fr = rectsPool.splice(bestIdx, 1)[0];
+    const { bw, bh, rotated } = bestOrient;
+    placed.push({ x: fr.x, y: fr.y, w: bw, h: bh, rotated });
+
+    // Guillotine split remaining space of fr into 2 clean non-overlapping rectangles
+    const remW = fr.w - bw - gap;
+    const remH = fr.h - bh - gap;
+    if (remW > 0.05 && remH > 0.05) {
+      // Split along the axis that leaves the larger continuous strip
+      if (remW * fr.h >= remH * fr.w) {
+        rectsPool.push({ x: fr.x + bw + gap, y: fr.y, w: remW, h: fr.h });
+        rectsPool.push({ x: fr.x, y: fr.y + bh + gap, w: bw, h: remH });
+      } else {
+        rectsPool.push({ x: fr.x, y: fr.y + bh + gap, w: fr.w, h: remH });
+        rectsPool.push({ x: fr.x + bw + gap, y: fr.y, w: remW, h: bh });
+      }
+    } else if (remW > 0.05) {
+      rectsPool.push({ x: fr.x + bw + gap, y: fr.y, w: remW, h: fr.h });
+    } else if (remH > 0.05) {
+      rectsPool.push({ x: fr.x, y: fr.y + bh + gap, w: fr.w, h: remH });
+    }
+  }
+
+  return { placed, remainingFree: rectsPool };
 }
 
-// Compute Full 15x19 cm Sheet Layout Estimate for 1 or Multiple Sizes
+// Compute Full 15x19 cm Sheet Layout Estimate — Supports Fixed Target Qty + Auto Fill + Optimal Gap-Filling!
 function calculateSheetLayout() {
   const sizes = getActiveSizesList();
   const effW = SHEET_W - SHEET_MARGIN * 2;
   const effH = SHEET_H - SHEET_MARGIN * 2;
 
-  // Assign vertical strip weights: smaller stickers (<=0.6cm) get a compact top strip (~20% weight), larger ones share the main body
-  const weights = sizes.map(s => {
-    if (sizes.length === 1) return 1;
-    if (s.heightCm <= 0.6) return 0.25;
-    if (s.heightCm <= 1.3) return 0.75;
-    return 1.0;
-  });
-  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  const indexed = sizes.map((s, idx) => ({
+    size: s,
+    origIdx: idx,
+    targetQty: (s.targetQty && s.targetQty > 0) ? parseInt(s.targetQty, 10) : null,
+    dims: calcDimsForHeight(s.heightCm),
+    color: SIZE_PALETTE[idx % SIZE_PALETTE.length]
+  }));
 
-  // Order smallest first (top strip) -> largest (bottom main area), just like the reference layout!
-  const indexed = sizes.map((s, idx) => ({ size: s, origIdx: idx, weight: weights[idx] }));
-  const sorted = [...indexed].sort((a, b) => a.size.heightCm - b.size.heightCm);
-
-  let curY = SHEET_MARGIN;
-  const usableH = effH - SHEET_GAP * Math.max(0, sorted.length - 1);
   const allRects = [];
-  const perSizeResults = new Array(sizes.length);
+  const countsByIdx = new Array(sizes.length).fill(0);
 
-  sorted.forEach((entry, sIdx) => {
-    const isLast = sIdx === sorted.length - 1;
-    const stripH = isLast
-      ? Math.max(0, (SHEET_H - SHEET_MARGIN) - curY)
-      : usableH * (entry.weight / totalWeight);
+  const fixedEntries = indexed.filter(e => e.targetQty !== null);
+  const autoEntries = indexed.filter(e => e.targetQty === null);
 
-    const d = calcDimsForHeight(entry.size.heightCm);
-    const packed = packIntoRect(SHEET_MARGIN, curY, effW, stripH, d.widthCm, d.heightCm, SHEET_GAP);
-    const color = SIZE_PALETTE[entry.origIdx % SIZE_PALETTE.length];
+  let freeSpaces = [{ x: SHEET_MARGIN, y: SHEET_MARGIN, w: effW, h: effH }];
 
-    // Tighten curY to actual used height of this strip so the next larger size gets maximum leftover space!
-    let maxBottom = curY;
-    packed.rects.forEach(rc => {
-      if (rc.y + rc.h > maxBottom) maxBottom = rc.y + rc.h;
-      allRects.push({ ...rc, color, sizeIdx: entry.origIdx });
+  // Case 1: Place all Fixed-Qty sizes first (largest to smallest so big stickers fit cleanly!)
+  if (fixedEntries.length > 0) {
+    const fixedSorted = [...fixedEntries].sort((a, b) => b.size.heightCm - a.size.heightCm);
+    fixedSorted.forEach(entry => {
+      const res = placeLimitedIntoFreeRects(freeSpaces, entry.dims.widthCm, entry.dims.heightCm, entry.targetQty, SHEET_GAP);
+      res.placed.forEach(rc => {
+        allRects.push({ ...rc, color: entry.color, sizeIdx: entry.origIdx });
+      });
+      countsByIdx[entry.origIdx] += res.placed.length;
+      freeSpaces = res.remainingFree;
     });
+  }
 
-    perSizeResults[entry.origIdx] = {
-      size: entry.size,
-      dims: d,
-      count: packed.count,
-      color
-    };
+  // Case 2: Fill remaining space with Auto sizes!
+  if (autoEntries.length > 0) {
+    if (fixedEntries.length === 0) {
+      // Pure Auto mode: allocate primary proportional strips (smallest on top, largest in main body)
+      const weights = autoEntries.map(e => {
+        if (autoEntries.length === 1) return 1;
+        if (e.size.heightCm <= 0.6) return 0.22;
+        if (e.size.heightCm <= 1.3) return 0.72;
+        return 1.0;
+      });
+      const totalWeight = weights.reduce((a, b) => a + b, 0);
+      const sortedAsc = autoEntries.map((e, i) => ({ ...e, weight: weights[i] })).sort((a, b) => a.size.heightCm - b.size.heightCm);
 
-    curY = (packed.count > 0 ? maxBottom : curY + stripH) + SHEET_GAP;
-  });
+      let curY = SHEET_MARGIN;
+      const usableH = effH - SHEET_GAP * Math.max(0, sortedAsc.length - 1);
+      freeSpaces = [];
 
-  const totalPcs = perSizeResults.reduce((sum, r) => sum + (r ? r.count : 0), 0);
-  return { perSizeResults, allRects, totalPcs };
+      sortedAsc.forEach((entry, sIdx) => {
+        const isLast = sIdx === sortedAsc.length - 1;
+        const stripH = isLast
+          ? Math.max(0, (SHEET_H - SHEET_MARGIN) - curY)
+          : usableH * (entry.weight / totalWeight);
+
+        const packed = packIntoRect(SHEET_MARGIN, curY, effW, stripH, entry.dims.widthCm, entry.dims.heightCm, SHEET_GAP);
+
+        let maxBottom = curY;
+        packed.rects.forEach(rc => {
+          if (rc.y + rc.h > maxBottom) maxBottom = rc.y + rc.h;
+          allRects.push({ ...rc, color: entry.color, sizeIdx: entry.origIdx });
+        });
+        countsByIdx[entry.origIdx] += packed.count;
+
+        if (!isLast && packed.count > 0) {
+          const actualH = maxBottom - curY;
+          packed.leftovers.forEach(lf => {
+            if (lf.x > SHEET_MARGIN + 0.05) {
+              freeSpaces.push({ x: lf.x, y: lf.y, w: lf.w, h: Math.min(lf.h, actualH) });
+            }
+          });
+          curY = maxBottom + SHEET_GAP;
+        } else {
+          freeSpaces.push(...packed.leftovers);
+          curY = (packed.count > 0 ? maxBottom : curY + stripH) + SHEET_GAP;
+        }
+      });
+    }
+
+    // Multi-pass Optimal Gap-Filling with Auto sizes (largest auto first, then smaller auto sizes!)
+    const autoDesc = [...autoEntries].sort((a, b) => b.size.heightCm - a.size.heightCm);
+    for (let pass = 0; pass < 4 && freeSpaces.length > 0; pass++) {
+      const nextFree = [];
+      freeSpaces.forEach(space => {
+        if (space.w < 0.25 || space.h < 0.25) return;
+        for (const entry of autoDesc) {
+          const res = packIntoRect(space.x, space.y, space.w, space.h, entry.dims.widthCm, entry.dims.heightCm, SHEET_GAP);
+          if (res.count > 0) {
+            res.rects.forEach(rc => {
+              allRects.push({ ...rc, color: entry.color, sizeIdx: entry.origIdx });
+            });
+            countsByIdx[entry.origIdx] += res.count;
+            nextFree.push(...res.leftovers);
+            break;
+          }
+        }
+      });
+      freeSpaces = nextFree;
+    }
+  }
+
+  const perSizeResults = indexed.map(entry => ({
+    size: entry.size,
+    dims: entry.dims,
+    targetQty: entry.targetQty,
+    count: countsByIdx[entry.origIdx],
+    overflow: entry.targetQty !== null && countsByIdx[entry.origIdx] < entry.targetQty,
+    color: entry.color
+  }));
+
+  const totalPcs = perSizeResults.reduce((sum, r) => sum + r.count, 0);
+  const usedArea = allRects.reduce((sum, r) => sum + r.w * r.h, 0);
+  const fillPct = Math.min(100, Math.round((usedArea / (effW * effH)) * 100));
+  return { perSizeResults, allRects, totalPcs, fillPct };
 }
 
 function renderSheetSimulator(layoutData) {
@@ -639,15 +810,20 @@ function renderSheetSimulator(layoutData) {
     ${rectsXml}
   `;
 
-  els.sheetLegend.innerHTML = perSizeResults.map((res, idx) => `
-    <div class="legend-item">
-      <div class="legend-top">
-        <span class="legend-dot" style="background:${res.color}"></span>
-        <span>Size #${idx + 1}: ±${res.count} pcs</span>
+  els.sheetLegend.innerHTML = perSizeResults.map((res, idx) => {
+    const qtyLabel = res.targetQty !== null
+      ? (res.overflow ? `${res.count}/${res.targetQty} pcs ⚠️ (penuh)` : `${res.count} pcs ✓`)
+      : `±${res.count} pcs (Auto)`;
+    return `
+      <div class="legend-item">
+        <div class="legend-top">
+          <span class="legend-dot" style="background:${res.color}"></span>
+          <span>Size #${idx + 1}: ${qtyLabel}</span>
+        </div>
+        <div class="legend-sub">T ${res.dims.heightCm.toFixed(1)} × P ±${res.dims.widthCm.toFixed(1)} cm</div>
       </div>
-      <div class="legend-sub">T ${res.dims.heightCm.toFixed(1)} × P ±${res.dims.widthCm.toFixed(1)} cm</div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function updateDimensionReadout() {
@@ -673,7 +849,8 @@ function addSelectedSize() {
     id: 'sz_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
     presetId: state.heightPresetId,
     heightCm: hCm,
-    desc
+    desc,
+    targetQty: null
   });
   showToast(`Ukuran tinggi ${hCm.toFixed(1)} cm ditambahkan ke lembaran!`);
 
@@ -702,19 +879,52 @@ function renderSelectedSizesList() {
     const res = layoutData.perSizeResults[idx];
     const d = res ? res.dims : calcDimsForHeight(item.heightCm);
     const estPcs = res ? res.count : 0;
+    const isWarn = res && res.overflow;
     const color = SIZE_PALETTE[idx % SIZE_PALETTE.length];
+    const badgeText = item.targetQty
+      ? (isWarn ? `${estPcs}/${item.targetQty} ⚠️` : `${estPcs} pcs ✓`)
+      : `±${estPcs} pcs`;
     return `
       <div class="size-item-row">
         <span class="size-color-bar" style="background:${color}"></span>
         <div>
-          <div class="size-item-main">${idx + 1}. T ${d.heightCm.toFixed(1)} cm × P ±${d.widthCm.toFixed(1)} cm</div>
-          <div class="size-item-sub">${d.heightMm} × ±${d.widthMm} mm • ${escapeXml(item.desc)}</div>
+          <div class="size-item-main">${idx + 1}. T ${d.heightCm.toFixed(1)} × P ±${d.widthCm.toFixed(1)} cm</div>
+          <div class="size-item-sub">${d.heightMm}×${d.widthMm} mm • ${escapeXml(item.desc)}</div>
         </div>
-        <span class="size-est-pill">±${estPcs} pcs</span>
+        <div class="size-target-wrap" title="Kosongkan untuk Auto (penuhkan lembar), atau isi jumlah pcs">
+          <input type="number" class="size-target-input" data-sz-target="${item.id}" min="0" max="999" placeholder="Auto" value="${item.targetQty || ''}" />
+        </div>
+        <span class="size-est-pill ${isWarn ? 'warn' : ''}">${badgeText}</span>
         <button type="button" class="size-del-btn" data-sz-del="${item.id}" title="Hapus ukuran ini">✕</button>
       </div>
     `;
   }).join('');
+
+  els.selectedSizesList.querySelectorAll('[data-sz-target]').forEach(inp => {
+    inp.addEventListener('input', e => {
+      const target = state.selectedSizes.find(s => s.id === inp.dataset.szTarget);
+      if (!target) return;
+      const val = parseInt(e.target.value, 10);
+      target.targetQty = (!isNaN(val) && val > 0) ? val : null;
+      const ld = calculateSheetLayout();
+      renderSheetSimulator(ld);
+      // Update ALL rows' badges without rebuilding inputs (keeps cursor focus smooth!)
+      const rows = els.selectedSizesList.querySelectorAll('.size-item-row');
+      rows.forEach((row, rIdx) => {
+        const res = ld.perSizeResults[rIdx];
+        const sz = state.selectedSizes[rIdx];
+        const badge = row.querySelector('.size-est-pill');
+        if (badge && res && sz) {
+          badge.classList.toggle('warn', !!res.overflow);
+          badge.textContent = sz.targetQty
+            ? (res.overflow ? `${res.count}/${sz.targetQty} ⚠️` : `${res.count} pcs ✓`)
+            : `±${res.count} pcs`;
+        }
+      });
+      renderPreviewMeta();
+      renderSpecTable();
+    });
+  });
 
   els.selectedSizesList.querySelectorAll('[data-sz-del]').forEach(btn => {
     btn.addEventListener('click', () => {
