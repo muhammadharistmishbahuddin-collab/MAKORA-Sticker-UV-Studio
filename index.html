@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Alex+Brush&family=Allura&family=Anton&family=Archivo+Black&family=Arvo:wght@700&family=Berkshire+Swash&family=Black+Ops+One&family=Bodoni+Moda:wght@700&family=Bree+Serif&family=Bungee&family=Bungee+Shade&family=Caveat+Brush&family=Chakra+Petch:wght@700&family=Chewy&family=Cinzel+Decorative:wght@700&family=Cinzel:wght@700;800&family=Coiny&family=Comic+Neue:wght@700&family=Courgette&family=Creepster&family=Dancing+Script:wght@600&family=Dosis:wght@700&family=Fredoka:wght@600;700&family=Graduate&family=Great+Vibes&family=Homemade+Apple&family=Indie+Flower&family=Italianno&family=JetBrains+Mono:wght@700&family=Kalam:wght@700&family=Kaushan+Script&family=Lilita+One&family=Limelight&family=Lobster&family=Luckiest+Guy&family=Modak&family=Montserrat:wght@800&family=Mystery+Quest&family=Nunito:wght@800&family=Open+Sans:wght@700&family=Orbitron:wght@800&family=Outfit:wght@800&family=Pacifico&family=Parisienne&family=Patrick+Hand&family=Playfair+Display:wght@700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Questrial&family=Racing+Sans+One&family=Righteous&family=Russo+One&family=Rye&family=Sacramento&family=Satisfy&family=Shadows+Into+Light&family=Sniglet:wght@800&family=Teko:wght@700&family=Titan+One&family=Uncial+Antiqua&family=UnifrakturMaguntia&family=Yellowtail&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <header class="topbar">
@@ -52,6 +52,15 @@
         <div class="preview-toolbar">
           <div class="preview-meta" id="previewMeta"></div>
         </div>
+
+        <!-- PER-LINE FONT & STYLE SELECTOR (otomatis muncul saat > 1 baris) -->
+        <div class="line-selector-bar hidden" id="lineSelectorBar">
+          <div class="line-selector-head">
+            <span>🎯 Pilih Baris untuk Atur Font &amp; Style:</span>
+            <button type="button" class="line-sync-btn" id="syncAllLinesBtn" title="Samakan font, style & warna semua baris mengikuti baris aktif">📋 Samakan Semua</button>
+          </div>
+          <div class="line-tabs-row" id="lineTabsRow"></div>
+        </div>
       </section>
 
       <!-- STEP 1: INPUT NAMA, KERAPATAN & TEBAL OFFSET -->
@@ -63,25 +72,32 @@
           </div>
         </div>
         <div class="input-row">
-          <input
-            type="text"
+          <textarea
             id="nameInput"
-            class="text-input name-input-big"
-            placeholder="Ketik nama di sini... misal: Alya Putri"
-            value="AQILLA"
-            maxlength="32"
-          />
+            class="text-input name-input-big name-textarea"
+            rows="2"
+            placeholder="Ketik nama di sini...&#10;Tekan Enter untuk baris baru"
+            maxlength="120"
+          >AQILLA</textarea>
           <button type="button" class="btn btn-outline" id="randomComboBtn" title="Acak font &amp; style biar dapat inspirasi">
             🎲 Acak Gaya
           </button>
         </div>
+        <div class="multiline-bar">
+          <span class="multiline-hint">💡 Tekan <strong>Enter</strong> untuk tulis beberapa baris</span>
+          <div class="align-group" id="textAlignGroup" role="group" aria-label="Perataan Teks">
+            <button type="button" class="align-btn" data-align="left" title="Rata Kiri">Kiri</button>
+            <button type="button" class="align-btn active" data-align="center" title="Rata Tengah">Tengah</button>
+            <button type="button" class="align-btn" data-align="right" title="Rata Kanan">Kanan</button>
+          </div>
+        </div>
         <div class="quick-samples">
           <span style="font-size:0.76rem;color:var(--text-muted);align-self:center;">Contoh cepat:</span>
           <button type="button" class="sample-chip" data-sample="AQILLA">AQILLA</button>
-          <button type="button" class="sample-chip" data-sample="Alya Putri">Alya Putri</button>
+          <button type="button" class="sample-chip" data-sample="Alya&#10;Putri">Alya / Putri (2 Baris)</button>
+          <button type="button" class="sample-chip" data-sample="HAPPY&#10;BIRTHDAY">HAPPY / BIRTHDAY</button>
           <button type="button" class="sample-chip" data-sample="Queena">Queena</button>
-          <button type="button" class="sample-chip" data-sample="BINTANG">BINTANG</button>
-          <button type="button" class="sample-chip" data-sample="Raka 99">Raka 99</button>
+          <button type="button" class="sample-chip" data-sample="BINTANG&#10;CLASS 3A">BINTANG / CLASS 3A</button>
           <button type="button" class="sample-chip" data-sample="Kiano">Kiano</button>
         </div>
 
@@ -96,6 +112,32 @@
               <span>Rapat (-8)</span>
               <button type="button" id="resetSpacingBtn" style="border:none;background:none;color:var(--primary-dark);font-weight:700;cursor:pointer;font-size:0.68rem;">Reset 0</button>
               <span>Renggang (+24)</span>
+            </div>
+          </div>
+
+          <div class="slider-box" id="lineHeightSliderBox">
+            <div class="slider-head">
+              <span>↕️ Jarak Antar Baris</span>
+              <span class="slider-val" id="lineHeightVal">1.00x</span>
+            </div>
+            <input type="range" id="lineHeightSlider" class="range-slider" min="0.75" max="1.6" step="0.05" value="1.0" />
+            <div style="display:flex;justify-content:space-between;font-size:0.68rem;color:var(--text-muted);margin-top:2px;">
+              <span>Rapat (0.75x)</span>
+              <button type="button" id="resetLineHeightBtn" style="border:none;background:none;color:var(--primary-dark);font-weight:700;cursor:pointer;font-size:0.68rem;">Reset 1.00x</button>
+              <span>Lebar (1.6x)</span>
+            </div>
+          </div>
+
+          <div class="slider-box" id="lineScaleSliderBox">
+            <div class="slider-head">
+              <span>🔠 Skala Huruf Baris</span>
+              <span class="slider-val" id="lineScaleVal">100%</span>
+            </div>
+            <input type="range" id="lineScaleSlider" class="range-slider" min="50" max="150" step="5" value="100" />
+            <div style="display:flex;justify-content:space-between;font-size:0.68rem;color:var(--text-muted);margin-top:2px;">
+              <span>Kecil (50%)</span>
+              <button type="button" id="resetLineScaleBtn" style="border:none;background:none;color:var(--primary-dark);font-weight:700;cursor:pointer;font-size:0.68rem;">Reset 100%</button>
+              <span>Besar (150%)</span>
             </div>
           </div>
 
@@ -121,6 +163,7 @@
             <span class="step-pill">STEP 2</span>
             Pilih Style Huruf (S01–S08) &amp; Warna
           </div>
+          <span class="active-line-badge hidden" id="step2LineBadge"></span>
         </div>
 
         <div class="style-grid" id="styleGrid"></div>
@@ -228,7 +271,10 @@
             <span class="step-pill">STEP 3</span>
             Pilih Font Katalog (#01–#63)
           </div>
-          <span style="font-size:0.78rem;color:var(--text-muted);font-weight:600;" id="fontCountInfo">63 Font</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="active-line-badge hidden" id="step3LineBadge"></span>
+            <span style="font-size:0.78rem;color:var(--text-muted);font-weight:600;" id="fontCountInfo">63 Font</span>
+          </div>
         </div>
 
         <div class="cat-tabs" id="categoryTabs"></div>
@@ -341,7 +387,7 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="catalog.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="catalog.js?v=15"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>

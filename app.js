@@ -5,38 +5,68 @@ const DEFAULT_SETTINGS = {
   waNumber: '6285111367141' // Nomor WA tujuan (085111367141)
 };
 
+function createLineConfig(base = null) {
+  if (base) {
+    return {
+      fontCode: base.fontCode,
+      styleCode: base.styleCode,
+      letterSpacing: base.letterSpacing,
+      offsetThickness: base.offsetThickness,
+      scale: base.scale ?? 1.0,
+      solidColor: base.solidColor,
+      solidColorName: base.solidColorName,
+      offsetColor: base.offsetColor,
+      offsetColorName: base.offsetColorName,
+      outlineColor: base.outlineColor,
+      outlineColorName: base.outlineColorName,
+      offsetLayers: base.offsetLayers.map(l => ({ ...l })),
+      gradientPresetId: base.gradientPresetId,
+      gradientAngle: base.gradientAngle,
+      gradientStops: base.gradientStops.map(s => ({ ...s })),
+      photoPresetId: base.photoPresetId,
+      customPhotoDataUrl: base.customPhotoDataUrl,
+      colorMixPresetId: base.colorMixPresetId,
+      letterColors: [...base.letterColors]
+    };
+  }
+  return {
+    fontCode: '#23',
+    styleCode: 'S07',
+    letterSpacing: 0,
+    offsetThickness: 22,
+    scale: 1.0,
+    solidColor: '#e11d74',
+    solidColorName: 'Pink Fuchsia',
+    offsetColor: '#ffffff',
+    offsetColorName: 'Putih Bersih',
+    outlineColor: '#4c1d95',
+    outlineColorName: 'Ungu Gelap',
+    offsetLayers: [
+      { color: '#ffffff', width: 14 },
+      { color: '#4c1d95', width: 14 }
+    ],
+    gradientPresetId: 'rainbow-bright',
+    gradientAngle: 0,
+    gradientStops: [
+      { color: '#ff4d6d', pos: 0 },
+      { color: '#ffb703', pos: 33 },
+      { color: '#2ec4b6', pos: 66 },
+      { color: '#3a86ff', pos: 100 }
+    ],
+    photoPresetId: 'sunset-mountain',
+    customPhotoDataUrl: null,
+    colorMixPresetId: 'kids-bright',
+    letterColors: ['#38bdf8', '#facc15', '#ef4444', '#a855f7', '#22c55e', '#f97316']
+  };
+}
+
 const state = {
   text: 'AQILLA',
-  fontCode: '#23',
-  styleCode: 'S07',
-  letterSpacing: 0,
-  offsetThickness: 22,
-  solidColor: '#e11d74',
-  solidColorName: 'Pink Fuchsia',
-  offsetColor: '#ffffff',
-  offsetColorName: 'Putih Bersih',
-  outlineColor: '#4c1d95',
-  outlineColorName: 'Ungu Gelap',
-  // S03 Multi-Layer Offset state (dari dalam ke luar)
-  offsetLayers: [
-    { color: '#ffffff', width: 14 },
-    { color: '#4c1d95', width: 14 }
-  ],
-  // S05 Custom Gradient state
-  gradientPresetId: 'rainbow-bright',
-  gradientAngle: 0,
-  gradientStops: [
-    { color: '#ff4d6d', pos: 0 },
-    { color: '#ffb703', pos: 33 },
-    { color: '#2ec4b6', pos: 66 },
-    { color: '#3a86ff', pos: 100 }
-  ],
-  // S06 Photo Fill state
-  photoPresetId: 'sunset-mountain',
-  customPhotoDataUrl: null,
-  // S07 Color Mix Per Huruf state
-  colorMixPresetId: 'kids-bright',
-  letterColors: ['#38bdf8', '#facc15', '#ef4444', '#a855f7', '#22c55e', '#f97316'],
+  lineHeight: 1.0,
+  textAlign: 'center',
+  // Konfigurasi font, style, warna, spasi & skala per baris
+  lineConfigs: [createLineConfig()],
+  activeLineIdx: 0, // -1 = Semua Baris, 0 = Baris 1, 1 = Baris 2, dst.
   // Tambahan Karakter (Checklist + Deskripsi)
   hasCharacter: false,
   characterDesc: '',
@@ -60,11 +90,25 @@ const els = {
   previewStage: document.getElementById('previewStage'),
   stickerSvg: document.getElementById('stickerSvg'),
   previewMeta: document.getElementById('previewMeta'),
+  lineSelectorBar: document.getElementById('lineSelectorBar'),
+  lineTabsRow: document.getElementById('lineTabsRow'),
+  syncAllLinesBtn: document.getElementById('syncAllLinesBtn'),
+  step2LineBadge: document.getElementById('step2LineBadge'),
+  step3LineBadge: document.getElementById('step3LineBadge'),
   nameInput: document.getElementById('nameInput'),
   randomComboBtn: document.getElementById('randomComboBtn'),
   letterSpacingSlider: document.getElementById('letterSpacingSlider'),
   letterSpacingVal: document.getElementById('letterSpacingVal'),
   resetSpacingBtn: document.getElementById('resetSpacingBtn'),
+  lineHeightSliderBox: document.getElementById('lineHeightSliderBox'),
+  lineHeightSlider: document.getElementById('lineHeightSlider'),
+  lineHeightVal: document.getElementById('lineHeightVal'),
+  resetLineHeightBtn: document.getElementById('resetLineHeightBtn'),
+  lineScaleSliderBox: document.getElementById('lineScaleSliderBox'),
+  lineScaleSlider: document.getElementById('lineScaleSlider'),
+  lineScaleVal: document.getElementById('lineScaleVal'),
+  resetLineScaleBtn: document.getElementById('resetLineScaleBtn'),
+  textAlignGroup: document.getElementById('textAlignGroup'),
   offsetSliderBox: document.getElementById('offsetSliderBox'),
   offsetSlider: document.getElementById('offsetSlider'),
   offsetThicknessVal: document.getElementById('offsetThicknessVal'),
@@ -159,17 +203,159 @@ function saveSettings() {
   } catch (_) {}
 }
 
-// Ensure letterColors array covers all non-space characters in current text
-function syncLetterColorsLength() {
-  const nonSpaceChars = getNonSpaceChars(state.text || 'Nama');
-  const palette = (COLOR_MIX_PRESETS.find(p => p.id === state.colorMixPresetId) || COLOR_MIX_PRESETS[0]).colors;
-  while (state.letterColors.length < nonSpaceChars.length) {
-    state.letterColors.push(palette[state.letterColors.length % palette.length]);
+// Ensure each line has its own config & enough letterColors for its non-space characters
+function syncLineLetterColors(cfg, lineText) {
+  const nonSpaceChars = getNonSpaceChars(lineText || 'Nama');
+  const palette = (COLOR_MIX_PRESETS.find(p => p.id === cfg.colorMixPresetId) || COLOR_MIX_PRESETS[0]).colors;
+  while (cfg.letterColors.length < nonSpaceChars.length) {
+    cfg.letterColors.push(palette[cfg.letterColors.length % palette.length]);
   }
+}
+
+function syncLineConfigs() {
+  const lines = getTextLines(state.text);
+  while (state.lineConfigs.length < lines.length) {
+    const prev = state.lineConfigs[state.lineConfigs.length - 1] || createLineConfig();
+    state.lineConfigs.push(createLineConfig(prev));
+  }
+  if (lines.length <= 1) {
+    state.activeLineIdx = 0;
+  } else if (state.activeLineIdx >= lines.length) {
+    state.activeLineIdx = lines.length - 1;
+  }
+  lines.forEach((line, idx) => syncLineLetterColors(state.lineConfigs[idx], line));
+}
+
+function getLineConfig(idx) {
+  return state.lineConfigs[idx] || state.lineConfigs[0];
+}
+
+function getActiveLineConfig() {
+  syncLineConfigs();
+  const idx = state.activeLineIdx >= 0 ? Math.min(state.activeLineIdx, state.lineConfigs.length - 1) : 0;
+  return state.lineConfigs[idx];
+}
+
+function getActiveLineText() {
+  const lines = getTextLines(state.text);
+  if (state.activeLineIdx >= 0 && state.activeLineIdx < lines.length) {
+    return lines[state.activeLineIdx];
+  }
+  return lines[0];
+}
+
+function applyToTargetLines(mutator) {
+  syncLineConfigs();
+  const lines = getTextLines(state.text);
+  if (state.activeLineIdx === -1) {
+    for (let i = 0; i < lines.length; i++) {
+      mutator(state.lineConfigs[i], i, lines[i]);
+    }
+  } else {
+    const idx = Math.min(state.activeLineIdx, lines.length - 1);
+    mutator(state.lineConfigs[idx], idx, lines[idx]);
+  }
+}
+
+function syncSlidersToActiveLine() {
+  const cfg = getActiveLineConfig();
+  els.letterSpacingSlider.value = cfg.letterSpacing;
+  els.letterSpacingVal.textContent = `${cfg.letterSpacing} px`;
+  els.offsetSlider.value = cfg.offsetThickness;
+  els.offsetThicknessVal.textContent = `${cfg.offsetThickness} px`;
+  const pct = Math.round((cfg.scale || 1) * 100);
+  els.lineScaleSlider.value = pct;
+  els.lineScaleVal.textContent = `${pct}%`;
+  els.gradAngleSlider.value = cfg.gradientAngle;
+  els.gradAngleVal.textContent = `${cfg.gradientAngle}°`;
+}
+
+function renderLineSelector() {
+  const lines = getTextLines(state.text);
+  const isMulti = lines.length > 1;
+
+  if (els.lineSelectorBar) {
+    els.lineSelectorBar.classList.toggle('hidden', !isMulti);
+  }
+  if (els.lineScaleSlider && els.lineScaleSliderBox) {
+    els.lineScaleSlider.disabled = !isMulti;
+    els.lineScaleSliderBox.style.opacity = isMulti ? '1' : '0.5';
+  }
+
+  const badgeText = !isMulti
+    ? ''
+    : state.activeLineIdx === -1
+      ? '🎯 Mengatur: Semua Baris'
+      : `🎯 Mengatur: Baris ${state.activeLineIdx + 1} ("${(lines[state.activeLineIdx] || '').slice(0, 14)}")`;
+
+  [els.step2LineBadge, els.step3LineBadge].forEach(el => {
+    if (!el) return;
+    el.classList.toggle('hidden', !isMulti);
+    el.textContent = badgeText;
+  });
+
+  if (!isMulti || !els.lineTabsRow) return;
+
+  const allTabHtml = `
+    <button type="button" class="line-tab-btn ${state.activeLineIdx === -1 ? 'active' : ''}" data-line-tab="-1">
+      Semua Baris
+    </button>
+  `;
+  const perLineTabsHtml = lines.map((line, idx) => {
+    const cfg = getLineConfig(idx);
+    const shortTxt = line.length > 12 ? line.slice(0, 12) + '…' : line;
+    return `
+      <button type="button" class="line-tab-btn ${state.activeLineIdx === idx ? 'active' : ''}" data-line-tab="${idx}">
+        <span>Baris ${idx + 1}: "${escapeXml(shortTxt)}"</span>
+        <span class="line-tab-meta">${cfg.fontCode} • ${cfg.styleCode}</span>
+      </button>
+    `;
+  }).join('');
+
+  els.lineTabsRow.innerHTML = allTabHtml + perLineTabsHtml;
+
+  els.lineTabsRow.querySelectorAll('[data-line-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeLineIdx = parseInt(btn.dataset.lineTab, 10);
+      syncSlidersToActiveLine();
+      renderLineSelector();
+      renderStyles();
+      updateStyleControlVisibility();
+      renderColorControls();
+      renderFontGrid();
+    });
+  });
 }
 
 function getNonSpaceChars(str) {
   return Array.from(str).filter(ch => ch.trim() !== '');
+}
+
+function getTextLines(rawStr) {
+  const parts = String(rawStr || '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+  return parts.length ? parts : ['Nama Kamu'];
+}
+
+function getTextAlignLabel(align) {
+  if (align === 'left') return 'Kiri';
+  if (align === 'right') return 'Kanan';
+  return 'Tengah';
+}
+
+function buildS07LineSpans(line, letterColors) {
+  let colorIdx = 0;
+  return Array.from(line)
+    .map(ch => {
+      if (ch.trim() === '') return `<tspan>${escapeXml(ch)}</tspan>`;
+      const c = letterColors[colorIdx % letterColors.length] || '#ec4899';
+      colorIdx++;
+      return `<tspan fill="${c}">${escapeXml(ch)}</tspan>`;
+    })
+    .join('');
 }
 
 // Scenic presets for S06
@@ -258,35 +444,68 @@ function angleToSvgCoords(angleDeg) {
   };
 }
 
-// Render Live Sticker SVG + Measure Actual BBox for S08 Pill & Proportional Dimensions
-function renderStickerPreview() {
-  const font = getFontByCode(state.fontCode);
-  const style = getStyleByCode(state.styleCode);
-  const rawText = (state.text || 'Nama Kamu').trim() || 'Nama Kamu';
-  syncLetterColorsLength();
+// Render Live Sticker SVG (Per-Line Font, Style, Colors & Scale) + Auto-Fit & S08 Pill Adaptation
+function renderStickerPreview(overrideBaseFontSize = null) {
+  syncLineConfigs();
+  renderLineSelector();
 
-  // Base font size that fits comfortably
-  const charLen = rawText.length;
-  let fontSize = 104;
-  if (charLen > 7) {
-    fontSize = Math.max(44, Math.round(780 / (charLen * 0.85)));
-  }
-  if (state.letterSpacing > 8) {
-    fontSize = Math.max(40, Math.round(fontSize * 0.86));
-  }
-  if (style.code === 'S08') {
-    fontSize = Math.min(fontSize, 84);
+  const lines = getTextLines(state.text);
+  const numLines = lines.length;
+
+  // Enable/dim Line Height slider depending on single vs multi-line
+  if (els.lineHeightSlider && els.lineHeightSliderBox) {
+    els.lineHeightSlider.disabled = numLines <= 1;
+    els.lineHeightSliderBox.style.opacity = numLines <= 1 ? '0.5' : '1';
   }
 
-  const fontWeight = font.weight || 400;
-  const fontStyle = font.style || 'normal';
-  const safeText = escapeXml(rawText);
-  const safeFamily = escapeXml(font.family);
-  const spacing = state.letterSpacing;
-  const offsetW = state.offsetThickness;
+  // Compute starting base font size that fits horizontally and vertically
+  let baseFontSize;
+  if (overrideBaseFontSize !== null) {
+    baseFontSize = overrideBaseFontSize;
+  } else {
+    let maxWeightedLen = 1;
+    let totalScaleUnits = 0;
+    let anyS08 = false;
+    lines.forEach((line, idx) => {
+      const cfg = getLineConfig(idx);
+      const sc = cfg.scale || 1;
+      const wLen = line.length * sc * (cfg.letterSpacing > 8 ? 1.15 : 1);
+      if (wLen > maxWeightedLen) maxWeightedLen = wLen;
+      totalScaleUnits += sc;
+      if (cfg.styleCode === 'S08') anyS08 = true;
+    });
+
+    baseFontSize = 104;
+    if (maxWeightedLen > 7) {
+      baseFontSize = Math.max(30, Math.round(780 / (maxWeightedLen * 0.85)));
+    }
+    if (numLines > 1) {
+      const maxFsByHeight = Math.floor(205 / (totalScaleUnits * state.lineHeight));
+      baseFontSize = Math.min(baseFontSize, maxFsByHeight);
+    }
+    if (anyS08) {
+      baseFontSize = Math.min(baseFontSize, numLines > 1 ? 74 : 84);
+    }
+    baseFontSize = Math.max(18, baseFontSize);
+  }
 
   const cx = 400;
-  const cy = 135;
+  const cy = 130;
+  const textAnchor = state.textAlign === 'left' ? 'start' : state.textAlign === 'right' ? 'end' : 'middle';
+
+  // Compute vertical center Y for each line (accounting for per-line scale)
+  const lineFontSizes = lines.map((_, idx) => {
+    const sc = getLineConfig(idx).scale || 1;
+    return Math.max(14, Math.round(baseFontSize * sc));
+  });
+  const rawYs = [0];
+  for (let i = 1; i < numLines; i++) {
+    rawYs.push(rawYs[i - 1] + ((lineFontSizes[i - 1] + lineFontSizes[i]) / 2) * state.lineHeight);
+  }
+  const topEdge = rawYs[0] - lineFontSizes[0] / 2;
+  const botEdge = rawYs[numLines - 1] + lineFontSizes[numLines - 1] / 2;
+  const midRaw = (topEdge + botEdge) / 2;
+  const lineYs = rawYs.map(ry => cy + (ry - midRaw));
 
   let defs = `
     <filter id="stickerDropShadow" x="-20%" y="-20%" width="140%" height="150%">
@@ -294,185 +513,237 @@ function renderStickerPreview() {
     </filter>
   `;
 
-  let body = '';
-  const textAttrs = `id="mainStickerText" x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}"`;
+  // Global Z-order layers across ALL lines so contours/offsets merge seamlessly between lines
+  // without any line's contour ever overlapping another line's letters!
+  const s03OuterBuckets = new Map(); // layerIdx (>=1) -> array of SVG strings
+  const zS08Outer = [];
+  const zS08Inner = [];
+  const zExtrude3D = [];
+  const zS04Stroke = [];
+  const zSolidContour = [];
+  const zInnerBorder = [];
+  const zTextFill = [];
+  let anyShadow = false;
 
-  switch (style.code) {
-    case 'S01': {
-      body = `<g id="stickerBoundsGroup"><text ${textAttrs} fill="${state.solidColor}">${safeText}</text></g>`;
-      break;
-    }
+  lines.forEach((line, idx) => {
+    const cfg = getLineConfig(idx);
+    const font = getFontByCode(cfg.fontCode);
+    const style = getStyleByCode(cfg.styleCode);
+    const fs = lineFontSizes[idx];
+    const y = lineYs[idx];
+    const fontWeight = font.weight || 400;
+    const fontStyle = font.style || 'normal';
+    const safeFamily = escapeXml(font.family);
+    const safeLine = escapeXml(line);
+    const spacing = cfg.letterSpacing;
+    const offsetW = cfg.offsetThickness;
 
-    case 'S02': {
-      body = `
-        <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text ${textAttrs} fill="${state.solidColor}" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">${safeText}</text>
-        </g>
-      `;
-      break;
-    }
+    if (style.code !== 'S01') anyShadow = true;
 
-    case 'S03': {
-      // Multi-Layer Offset Contour: render from outermost layer to innermost layer
-      let accWidth = 0;
-      const cumulative = state.offsetLayers.map(layer => {
-        accWidth += Math.max(4, layer.width);
-        return { color: layer.color, totalW: accWidth };
-      });
-      const outerLayersXml = [...cumulative].reverse().map(l =>
-        `<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="none" stroke="${l.color}" stroke-width="${l.totalW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>`
-      ).join('');
-      body = `
-        <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          ${outerLayersXml}
-          <text ${textAttrs} fill="${state.solidColor}">${safeText}</text>
-        </g>
-      `;
-      break;
-    }
+    const commonFontAttrs = `text-anchor="${textAnchor}" dominant-baseline="central" font-family="${safeFamily}" font-size="${fs}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}"`;
+    const posAttrs = `x="${cx}" y="${y.toFixed(2)}" ${commonFontAttrs}`;
+    const mainAttrs = `id="stickerLineText_${idx}" ${posAttrs}`;
 
-    case 'S04': {
-      const depth = Math.max(6, Math.round(offsetW * 0.55));
-      const strokeW = Math.max(6, Math.round(offsetW * 0.45));
-      let layers = '';
-      for (let i = depth; i >= 1; i--) {
-        layers += `<text x="${cx + i * 1.15}" y="${cy + i * 1.35}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="${state.outlineColor}" stroke="${state.outlineColor}" stroke-width="${strokeW}" stroke-linejoin="round">${safeText}</text>`;
+    switch (style.code) {
+      case 'S01': {
+        zTextFill.push(`<text ${mainAttrs} fill="${cfg.solidColor}">${safeLine}</text>`);
+        break;
       }
-      body = `
-        <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          ${layers}
-          <text ${textAttrs} fill="${state.solidColor}" stroke="${state.offsetColor}" stroke-width="${Math.max(4, Math.round(offsetW * 0.35))}" stroke-linejoin="round" paint-order="stroke fill">${safeText}</text>
-        </g>
-      `;
-      break;
+
+      case 'S02': {
+        zSolidContour.push(
+          `<text ${posAttrs} fill="${cfg.offsetColor}" stroke="${cfg.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeLine}</text>`
+        );
+        zTextFill.push(`<text ${mainAttrs} fill="${cfg.solidColor}">${safeLine}</text>`);
+        break;
+      }
+
+      case 'S03': {
+        let accWidth = 0;
+        const cumulative = cfg.offsetLayers.map(layer => {
+          accWidth += Math.max(4, layer.width);
+          return { color: layer.color, totalW: accWidth };
+        });
+        cumulative.forEach((l, layerIdx) => {
+          const strokeEl = `<text ${posAttrs} fill="${l.color}" stroke="${l.color}" stroke-width="${l.totalW}" stroke-linejoin="round" stroke-linecap="round">${safeLine}</text>`;
+          if (layerIdx === 0) {
+            zSolidContour.push(strokeEl);
+          } else {
+            if (!s03OuterBuckets.has(layerIdx)) s03OuterBuckets.set(layerIdx, []);
+            s03OuterBuckets.get(layerIdx).push(strokeEl);
+          }
+        });
+        zTextFill.push(`<text ${mainAttrs} fill="${cfg.solidColor}">${safeLine}</text>`);
+        break;
+      }
+
+      case 'S04': {
+        const depth = Math.max(6, Math.round(offsetW * 0.55));
+        const strokeW = Math.max(6, Math.round(offsetW * 0.45));
+        let layers = '';
+        for (let i = depth; i >= 1; i--) {
+          layers += `<text x="${(cx + i * 1.15).toFixed(2)}" y="${(y + i * 1.35).toFixed(2)}" ${commonFontAttrs} fill="${cfg.outlineColor}" stroke="${cfg.outlineColor}" stroke-width="${strokeW}" stroke-linejoin="round">${safeLine}</text>`;
+        }
+        zExtrude3D.push(layers);
+        zS04Stroke.push(
+          `<text ${posAttrs} fill="${cfg.offsetColor}" stroke="${cfg.offsetColor}" stroke-width="${Math.max(4, Math.round(offsetW * 0.35))}" stroke-linejoin="round" stroke-linecap="round">${safeLine}</text>`
+        );
+        zTextFill.push(`<text ${mainAttrs} fill="${cfg.solidColor}">${safeLine}</text>`);
+        break;
+      }
+
+      case 'S05': {
+        const sortedStops = [...cfg.gradientStops].sort((a, b) => a.pos - b.pos);
+        const stopsXml = sortedStops
+          .map(st => `<stop offset="${st.pos}%" stop-color="${st.color}" />`)
+          .join('');
+        const coords = angleToSvgCoords(cfg.gradientAngle);
+        const gradId = `s05Grad_${idx}`;
+        defs += `<linearGradient id="${gradId}" x1="${coords.x1}" y1="${coords.y1}" x2="${coords.x2}" y2="${coords.y2}">${stopsXml}</linearGradient>`;
+        zSolidContour.push(
+          `<text ${posAttrs} fill="${cfg.offsetColor}" stroke="${cfg.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeLine}</text>`
+        );
+        zTextFill.push(`<text ${mainAttrs} fill="url(#${gradId})">${safeLine}</text>`);
+        break;
+      }
+
+      case 'S06': {
+        const imgUrl = cfg.customPhotoDataUrl || getScenicPresetDataUrl(cfg.photoPresetId);
+        const patId = `s06Photo_${idx}`;
+        defs += `
+          <pattern id="${patId}" patternUnits="userSpaceOnUse" width="800" height="260">
+            <image href="${imgUrl}" x="0" y="0" width="800" height="260" preserveAspectRatio="xMidYMid slice" />
+          </pattern>
+        `;
+        const innerBorder = Math.max(4, Math.round(offsetW * 0.22));
+        zSolidContour.push(
+          `<text ${posAttrs} fill="${cfg.offsetColor}" stroke="${cfg.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeLine}</text>`
+        );
+        zInnerBorder.push(
+          `<text ${posAttrs} fill="none" stroke="#1e293b" stroke-width="${innerBorder}" stroke-linejoin="round">${safeLine}</text>`
+        );
+        zTextFill.push(`<text ${mainAttrs} fill="url(#${patId})">${safeLine}</text>`);
+        break;
+      }
+
+      case 'S07': {
+        const s07Spans = buildS07LineSpans(line, cfg.letterColors);
+        zSolidContour.push(
+          `<text ${posAttrs} fill="${cfg.offsetColor}" stroke="${cfg.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeLine}</text>`
+        );
+        zTextFill.push(`<text ${mainAttrs}>${s07Spans}</text>`);
+        break;
+      }
+
+      case 'S08': {
+        zS08Outer.push(
+          `<rect id="s08OuterPill_${idx}" x="200" y="70" width="400" height="80" rx="40" fill="${cfg.offsetColor}" />`
+        );
+        zS08Inner.push(
+          `<rect id="s08InnerPill_${idx}" x="210" y="76" width="380" height="68" rx="34" fill="${cfg.solidColor}" />`
+        );
+        zTextFill.push(`<text ${mainAttrs} fill="#ffffff">${safeLine}</text>`);
+        break;
+      }
     }
+  });
 
-    case 'S05': {
-      const sortedStops = [...state.gradientStops].sort((a, b) => a.pos - b.pos);
-      const stopsXml = sortedStops
-        .map(st => `<stop offset="${st.pos}%" stop-color="${st.color}" />`)
-        .join('');
-      const coords = angleToSvgCoords(state.gradientAngle);
-      defs += `<linearGradient id="s05Grad" x1="${coords.x1}" y1="${coords.y1}" x2="${coords.x2}" y2="${coords.y2}">${stopsXml}</linearGradient>`;
-      body = `
-        <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text ${textAttrs} fill="url(#s05Grad)" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">${safeText}</text>
-        </g>
-      `;
-      break;
-    }
+  // Assemble from outermost contour -> inner merged contour -> crisp text fills on top
+  const s03OuterXml = Array.from(s03OuterBuckets.keys())
+    .sort((a, b) => b - a)
+    .map(k => s03OuterBuckets.get(k).join(''))
+    .join('');
 
-    case 'S06': {
-      const imgUrl = state.customPhotoDataUrl || getScenicPresetDataUrl(state.photoPresetId);
-      defs += `
-        <pattern id="s06Photo" patternUnits="userSpaceOnUse" width="800" height="260">
-          <image href="${imgUrl}" x="0" y="0" width="800" height="260" preserveAspectRatio="xMidYMid slice" />
-        </pattern>
-      `;
-      const innerBorder = Math.max(4, Math.round(offsetW * 0.22));
-      body = `
-        <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="none" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>
-          <text ${textAttrs} fill="url(#s06Photo)" stroke="#1e293b" stroke-width="${innerBorder}" stroke-linejoin="round" paint-order="stroke fill">${safeText}</text>
-        </g>
-      `;
-      break;
-    }
+  const mergedBody = [
+    s03OuterXml,
+    zS08Outer.join(''),
+    zExtrude3D.join(''),
+    zSolidContour.join(''),
+    zS08Inner.join(''),
+    zS04Stroke.join(''),
+    zInnerBorder.join(''),
+    zTextFill.join('')
+  ].join('');
 
-    case 'S07': {
-      // Color Mix Per Huruf + Offset Contour
-      let colorIdx = 0;
-      const tspans = Array.from(rawText).map(ch => {
-        if (ch.trim() === '') return `<tspan>${escapeXml(ch)}</tspan>`;
-        const c = state.letterColors[colorIdx % state.letterColors.length] || '#ec4899';
-        colorIdx++;
-        return `<tspan fill="${c}">${escapeXml(ch)}</tspan>`;
-      }).join('');
+  const filterAttr = anyShadow ? ' filter="url(#stickerDropShadow)"' : '';
+  els.stickerSvg.innerHTML = `<defs>${defs}</defs><g id="stickerBoundsGroup"${filterAttr}>${mergedBody}</g>`;
 
-      body = `
-        <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="${state.offsetColor}" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>
-          <text ${textAttrs}>${tspans}</text>
-        </g>
-      `;
-      break;
-    }
-
-    case 'S08': {
-      // Adaptive Sticker Badge Pill — rects will be sized immediately via getBBox()!
-      body = `
-        <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <rect id="s08OuterPill" x="200" y="70" width="400" height="130" rx="65" fill="${state.offsetColor}" />
-          <rect id="s08InnerPill" x="210" y="80" width="380" height="110" rx="55" fill="${state.solidColor}" />
-          <text ${textAttrs} fill="#ffffff">${safeText}</text>
-        </g>
-      `;
-      break;
-    }
-  }
-
-  els.stickerSvg.innerHTML = `<defs>${defs}</defs>${body}`;
-
-  // Measure actual rendered bounding box for adaptive S08 pill & proportional width
-  measureAndAdaptSvg();
+  // Measure actual rendered bounding box for S08 pills, auto-fit, centering & proportional width
+  measureAndAdaptSvg(baseFontSize, overrideBaseFontSize !== null, lines, lineFontSizes);
 }
 
-function measureAndAdaptSvg() {
-  const textEl = document.getElementById('mainStickerText');
+function measureAndAdaptSvg(currentBaseFs, isSecondPass = false, lines = ['Nama Kamu'], lineFontSizes = [104]) {
   const groupEl = document.getElementById('stickerBoundsGroup');
-  if (!textEl || !groupEl) return;
+  if (!groupEl) return;
 
   try {
-    let tb = textEl.getBBox();
+    // First adapt any S08 badge pill per line so its bounds are accurate before overall auto-fit
+    lines.forEach((_, idx) => {
+      const cfg = getLineConfig(idx);
+      if (cfg.styleCode !== 'S08') return;
+      const lineTextEl = document.getElementById(`stickerLineText_${idx}`);
+      const outerRect = document.getElementById(`s08OuterPill_${idx}`);
+      const innerRect = document.getElementById(`s08InnerPill_${idx}`);
+      if (!lineTextEl || !outerRect || !innerRect) return;
 
-    // Auto-scale down if text overflows horizontal viewBox (740px safe width)
-    const maxSafeW = state.styleCode === 'S08' ? 620 : 710;
-    if (tb.width > maxSafeW && tb.width > 0) {
-      const currentFs = parseFloat(textEl.getAttribute('font-size')) || 80;
-      const newFs = Math.max(26, Math.floor(currentFs * (maxSafeW / tb.width)));
-      els.stickerSvg.querySelectorAll('text').forEach(t => t.setAttribute('font-size', newFs));
-      tb = textEl.getBBox();
-    }
-
-    // Adaptive Pill for S08
-    if (state.styleCode === 'S08') {
-      const padX = Math.max(38, Math.round(tb.height * 0.55));
-      const padY = Math.max(20, Math.round(tb.height * 0.28));
+      const tb = lineTextEl.getBBox();
+      const padX = Math.max(26, Math.round(tb.height * 0.52));
+      const padY = Math.max(12, Math.round(tb.height * 0.25));
       const innerW = tb.width + padX * 2;
       const innerH = tb.height + padY * 2;
       const innerX = tb.x - padX;
       const innerY = tb.y - padY;
       const innerRx = innerH / 2;
 
-      const borderW = Math.max(4, Math.round(state.offsetThickness * 0.48));
-      const outerRect = document.getElementById('s08OuterPill');
-      const innerRect = document.getElementById('s08InnerPill');
-      if (outerRect && innerRect) {
-        innerRect.setAttribute('x', innerX);
-        innerRect.setAttribute('y', innerY);
-        innerRect.setAttribute('width', innerW);
-        innerRect.setAttribute('height', innerH);
-        innerRect.setAttribute('rx', innerRx);
+      const borderW = Math.max(4, Math.round(cfg.offsetThickness * 0.45));
+      innerRect.setAttribute('x', innerX);
+      innerRect.setAttribute('y', innerY);
+      innerRect.setAttribute('width', innerW);
+      innerRect.setAttribute('height', innerH);
+      innerRect.setAttribute('rx', innerRx);
 
-        outerRect.setAttribute('x', innerX - borderW);
-        outerRect.setAttribute('y', innerY - borderW);
-        outerRect.setAttribute('width', innerW + borderW * 2);
-        outerRect.setAttribute('height', innerH + borderW * 2);
-        outerRect.setAttribute('rx', innerRx + borderW);
+      outerRect.setAttribute('x', innerX - borderW);
+      outerRect.setAttribute('y', innerY - borderW);
+      outerRect.setAttribute('width', innerW + borderW * 2);
+      outerRect.setAttribute('height', innerH + borderW * 2);
+      outerRect.setAttribute('rx', innerRx + borderW);
+    });
+
+    // Auto-scale down if the full multi-line group overflows safe bounds
+    let gb = groupEl.getBBox();
+    const maxSafeW = 710;
+    const maxSafeH = 212;
+    if (!isSecondPass && ((gb.width > maxSafeW && gb.width > 0) || (gb.height > maxSafeH && gb.height > 0))) {
+      const scaleW = gb.width > maxSafeW ? maxSafeW / gb.width : 1;
+      const scaleH = gb.height > maxSafeH ? maxSafeH / gb.height : 1;
+      const scale = Math.min(scaleW, scaleH);
+      const newBaseFs = Math.max(14, Math.floor(currentBaseFs * scale));
+      if (newBaseFs < currentBaseFs) {
+        renderStickerPreview(newBaseFs);
+        return;
       }
     }
 
-    // Calculate true sticker aspect ratio (including stroke / pill)
-    const gb = groupEl.getBBox();
-    let extraStroke = state.offsetThickness;
-    if (state.styleCode === 'S01' || state.styleCode === 'S08') extraStroke = 0;
-    else if (state.styleCode === 'S03') extraStroke = state.offsetLayers.reduce((s, l) => s + l.width, 0);
+    // Center the whole sticker block inside the 800x260 viewBox
+    const shiftX = 400 - (gb.x + gb.width / 2);
+    const shiftY = 130 - (gb.y + gb.height / 2);
+    groupEl.setAttribute('transform', `translate(${shiftX.toFixed(1)}, ${shiftY.toFixed(1)})`);
+
+    // Calculate true sticker aspect ratio (including max stroke across lines)
+    let extraStroke = 0;
+    lines.forEach((_, idx) => {
+      const cfg = getLineConfig(idx);
+      let s = cfg.offsetThickness;
+      if (cfg.styleCode === 'S01' || cfg.styleCode === 'S08') s = 0;
+      else if (cfg.styleCode === 'S03') s = cfg.offsetLayers.reduce((acc, l) => acc + l.width, 0);
+      if (s > extraStroke) extraStroke = s;
+    });
     const totalW = Math.max(10, gb.width + extraStroke);
     const totalH = Math.max(10, gb.height + extraStroke);
     state.aspectRatio = totalW / totalH;
   } catch (e) {
-    // Fallback aspect ratio if SVG is temporarily hidden
-    state.aspectRatio = Math.max(1.5, (state.text || 'Nama').length * 0.58);
+    const maxLen = Math.max(...lines.map(l => l.length));
+    state.aspectRatio = Math.max(0.8, (maxLen * 0.58) / lines.length);
   }
 
   updateDimensionReadout();
@@ -936,121 +1207,173 @@ function renderSelectedSizesList() {
   });
 }
 
-function getColorSummaryText() {
-  const offsetTxt = state.styleCode !== 'S01' ? ` | Offset: ${state.offsetColorName} (${state.offsetColor.toUpperCase()})` : '';
-  if (state.styleCode === 'S05') {
-    const stopsTxt = [...state.gradientStops]
+function getColorSummaryTextForConfig(cfg, lineText) {
+  const offsetTxt = cfg.styleCode !== 'S01' ? ` | Offset: ${cfg.offsetColorName} (${cfg.offsetColor.toUpperCase()})` : '';
+  if (cfg.styleCode === 'S05') {
+    const stopsTxt = [...cfg.gradientStops]
       .sort((a, b) => a.pos - b.pos)
       .map(s => `${s.color.toUpperCase()}(${s.pos}%)`)
       .join(' → ');
-    return `Gradasi ${state.gradientAngle}°: ${stopsTxt}${offsetTxt}`;
+    return `Gradasi ${cfg.gradientAngle}°: ${stopsTxt}${offsetTxt}`;
   }
-  if (state.styleCode === 'S06') {
-    const base = state.customPhotoDataUrl
+  if (cfg.styleCode === 'S06') {
+    const base = cfg.customPhotoDataUrl
       ? 'Foto Custom (Upload)'
-      : `Gambar ${(PHOTO_PRESETS.find(x => x.id === state.photoPresetId) || { name: 'Pemandangan' }).name}`;
+      : `Gambar ${(PHOTO_PRESETS.find(x => x.id === cfg.photoPresetId) || { name: 'Pemandangan' }).name}`;
     return `${base}${offsetTxt}`;
   }
-  if (state.styleCode === 'S07') {
-    const chars = getNonSpaceChars(state.text || 'Nama');
-    return chars.map((ch, idx) => `${ch}:${(state.letterColors[idx] || '#ec4899').toUpperCase()}`).join(', ') + offsetTxt;
+  if (cfg.styleCode === 'S07') {
+    const chars = getNonSpaceChars(lineText || 'Nama');
+    return chars.map((ch, idx) => `${ch}:${(cfg.letterColors[idx] || '#ec4899').toUpperCase()}`).join(', ') + offsetTxt;
   }
-  if (state.styleCode === 'S03') {
-    const layersTxt = state.offsetLayers.map((l, i) => `L${i + 1}:${l.color.toUpperCase()}(${l.width}px)`).join(' → ');
-    return `${state.solidColorName} (${state.solidColor.toUpperCase()}) | ${state.offsetLayers.length} Layer Offset: ${layersTxt}`;
+  if (cfg.styleCode === 'S03') {
+    const layersTxt = cfg.offsetLayers.map((l, i) => `L${i + 1}:${l.color.toUpperCase()}(${l.width}px)`).join(' → ');
+    return `${cfg.solidColorName} (${cfg.solidColor.toUpperCase()}) | ${cfg.offsetLayers.length} Layer Offset: ${layersTxt}`;
   }
-  if (state.styleCode === 'S04') {
-    return `${state.solidColorName} (${state.solidColor.toUpperCase()}) + 3D ${state.outlineColorName} (${state.outlineColor.toUpperCase()})${offsetTxt}`;
+  if (cfg.styleCode === 'S04') {
+    return `${cfg.solidColorName} (${cfg.solidColor.toUpperCase()}) + 3D ${cfg.outlineColorName} (${cfg.outlineColor.toUpperCase()})${offsetTxt}`;
   }
-  return `${state.solidColorName} (${state.solidColor.toUpperCase()})${offsetTxt}`;
+  return `${cfg.solidColorName} (${cfg.solidColor.toUpperCase()})${offsetTxt}`;
+}
+
+function getColorSummaryText() {
+  const lines = getTextLines(state.text);
+  return getColorSummaryTextForConfig(getLineConfig(0), lines[0]);
+}
+
+function buildColorHtmlForConfig(cfg, lineText) {
+  if (cfg.styleCode === 'S05') {
+    const sorted = [...cfg.gradientStops].sort((a, b) => a.pos - b.pos);
+    const cssGrad = `linear-gradient(90deg, ${sorted.map(s => `${s.color} ${s.pos}%`).join(', ')})`;
+    return `
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+        <span style="display:inline-block;width:110px;height:14px;border-radius:999px;background:${cssGrad};border:1px solid rgba(0,0,0,0.2);"></span>
+        <span style="font-size:0.72rem;color:var(--text-muted);">Sudut ${cfg.gradientAngle}° (${sorted.length} titik warna)</span>
+      </div>
+    `;
+  }
+  if (cfg.styleCode === 'S07') {
+    const chars = getNonSpaceChars(lineText || 'Nama');
+    return `<div class="color-dots-inline">${chars.map((ch, i) => `
+      <span style="display:inline-flex;align-items:center;gap:2px;font-size:0.72rem;background:#fff;padding:1px 5px;border-radius:5px;border:1px solid var(--border);">
+        <span class="mini-dot" style="width:10px;height:10px;background:${cfg.letterColors[i] || '#ec4899'}"></span>${escapeXml(ch)}
+      </span>
+    `).join('')}</div>`;
+  }
+  if (cfg.styleCode === 'S06') {
+    return escapeXml(getColorSummaryTextForConfig(cfg, lineText));
+  }
+  if (cfg.styleCode === 'S03') {
+    return `
+      <div class="color-dots-inline">
+        <span class="mini-dot" style="background:${cfg.solidColor}"></span> ${escapeXml(cfg.solidColorName)}
+        ${cfg.offsetLayers.map((l, i) => `+ <span class="mini-dot" style="background:${l.color}" title="Layer ${i + 1}"></span> L${i + 1}`).join(' ')}
+      </div>
+    `;
+  }
+  if (cfg.styleCode === 'S04') {
+    return `
+      <div class="color-dots-inline">
+        <span class="mini-dot" style="background:${cfg.solidColor}"></span> ${escapeXml(cfg.solidColorName)}
+        + <span class="mini-dot" style="background:${cfg.outlineColor}"></span> ${escapeXml(cfg.outlineColorName)}
+      </div>
+    `;
+  }
+  return `
+    <div class="color-dots-inline">
+      <span class="mini-dot" style="background:${cfg.solidColor}"></span> ${escapeXml(cfg.solidColorName)} (${cfg.solidColor.toUpperCase()})
+    </div>
+  `;
 }
 
 function renderPreviewMeta() {
-  const font = getFontByCode(state.fontCode);
-  const style = getStyleByCode(state.styleCode);
+  const lines = getTextLines(state.text);
+  const cfg0 = getLineConfig(0);
+  const font0 = getFontByCode(cfg0.fontCode);
+  const style0 = getStyleByCode(cfg0.styleCode);
   const layoutData = calculateSheetLayout();
+
+  if (lines.length > 1) {
+    const lineSummary = lines.map((_, i) => {
+      const c = getLineConfig(i);
+      return `B${i + 1}: ${c.fontCode}/${c.styleCode}`;
+    }).join(' • ');
+    els.previewMeta.innerHTML = `
+      <span class="meta-chip">${lines.length} Baris: <strong>${lineSummary}</strong></span>
+      <span class="meta-chip">Lembar 19×15cm: <strong>±${layoutData.totalPcs} pcs</strong></span>
+    `;
+    return;
+  }
+
   els.previewMeta.innerHTML = `
-    <span class="meta-chip">Font: <strong>${font.code} ${font.name}</strong></span>
-    <span class="meta-chip">Style: <strong>${style.code} ${style.name}</strong></span>
+    <span class="meta-chip">Font: <strong>${font0.code} ${font0.name}</strong></span>
+    <span class="meta-chip">Style: <strong>${style0.code} ${style0.name}</strong></span>
     <span class="meta-chip">Lembar 19×15cm: <strong>±${layoutData.totalPcs} pcs</strong></span>
   `;
 }
 
 // Render Spec Summary Table (Right Column)
 function renderSpecTable() {
-  const font = getFontByCode(state.fontCode);
-  const style = getStyleByCode(state.styleCode);
+  const lines = getTextLines(state.text);
   const layoutData = calculateSheetLayout();
   const sizesHtml = layoutData.perSizeResults.map((res, i) => `
     <div>${i + 1}. T ${res.dims.heightCm.toFixed(1)} × P ±${res.dims.widthCm.toFixed(1)} cm — <strong>±${res.count} pcs</strong></div>
   `).join('') + `<div style="font-size:0.72rem;color:var(--primary-dark);margin-top:3px;">Total Estimasi 1 Lembar (19×15 cm): ±${layoutData.totalPcs} pcs</div>`;
 
-  // Color preview dots
-  let colorHtml = '';
-  if (state.styleCode === 'S05') {
-    const sorted = [...state.gradientStops].sort((a, b) => a.pos - b.pos);
-    const cssGrad = `linear-gradient(90deg, ${sorted.map(s => `${s.color} ${s.pos}%`).join(', ')})`;
-    colorHtml = `
-      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
-        <span style="display:inline-block;width:110px;height:14px;border-radius:999px;background:${cssGrad};border:1px solid rgba(0,0,0,0.2);"></span>
-        <span style="font-size:0.72rem;color:var(--text-muted);">Sudut ${state.gradientAngle}° (${sorted.length} titik warna)</span>
-      </div>
-    `;
-  } else if (state.styleCode === 'S07') {
-    const chars = getNonSpaceChars(state.text || 'Nama');
-    colorHtml = `<div class="color-dots-inline">${chars.map((ch, i) => `
-      <span style="display:inline-flex;align-items:center;gap:2px;font-size:0.72rem;background:#fff;padding:1px 5px;border-radius:5px;border:1px solid var(--border);">
-        <span class="mini-dot" style="width:10px;height:10px;background:${state.letterColors[i] || '#ec4899'}"></span>${escapeXml(ch)}
-      </span>
-    `).join('')}</div>`;
-  } else if (state.styleCode === 'S06') {
-    colorHtml = escapeXml(getColorSummaryText());
-  } else if (state.styleCode === 'S03') {
-    colorHtml = `
-      <div class="color-dots-inline">
-        <span class="mini-dot" style="background:${state.solidColor}"></span> ${escapeXml(state.solidColorName)}
-        ${state.offsetLayers.map((l, i) => `+ <span class="mini-dot" style="background:${l.color}" title="Layer ${i + 1}"></span> L${i + 1}`).join(' ')}
-      </div>
-    `;
-  } else if (state.styleCode === 'S04') {
-    colorHtml = `
-      <div class="color-dots-inline">
-        <span class="mini-dot" style="background:${state.solidColor}"></span> ${escapeXml(state.solidColorName)}
-        + <span class="mini-dot" style="background:${state.outlineColor}"></span> ${escapeXml(state.outlineColorName)}
-      </div>
-    `;
-  } else {
-    colorHtml = `
-      <div class="color-dots-inline">
-        <span class="mini-dot" style="background:${state.solidColor}"></span> ${escapeXml(state.solidColorName)} (${state.solidColor.toUpperCase()})
-      </div>
-    `;
-  }
-
   const charText = state.hasCharacter
     ? (state.characterDesc.trim() || 'Ya (belum diisi deskripsi)')
     : 'Tidak ada tambahan karakter';
 
-  const offsetSpecVal = state.styleCode === 'S01'
-    ? 'Tanpa Offset'
-    : state.styleCode === 'S03'
-      ? `${state.offsetLayers.length} Layer (${state.offsetLayers.map(l => `${l.width}px`).join(' + ')})`
-      : `${state.offsetThickness}px (<span class="mini-dot" style="width:11px;height:11px;vertical-align:middle;background:${state.offsetColor}"></span> ${escapeXml(state.offsetColorName)})`;
+  if (lines.length === 1) {
+    const cfg = getLineConfig(0);
+    const font = getFontByCode(cfg.fontCode);
+    const style = getStyleByCode(cfg.styleCode);
+    const colorHtml = buildColorHtmlForConfig(cfg, lines[0]);
+    const offsetSpecVal = cfg.styleCode === 'S01'
+      ? 'Tanpa Offset'
+      : cfg.styleCode === 'S03'
+        ? `${cfg.offsetLayers.length} Layer (${cfg.offsetLayers.map(l => `${l.width}px`).join(' + ')})`
+        : `${cfg.offsetThickness}px (<span class="mini-dot" style="width:11px;height:11px;vertical-align:middle;background:${cfg.offsetColor}"></span> ${escapeXml(cfg.offsetColorName)})`;
+
+    els.specTable.innerHTML = `
+      <div class="spec-row"><span class="spec-key">Nama Sticker</span><span class="spec-val">${escapeXml(lines[0])}</span></div>
+      <div class="spec-row"><span class="spec-key">Font</span><span class="spec-val">${font.code} — ${escapeXml(font.name)}</span></div>
+      <div class="spec-row"><span class="spec-key">Style</span><span class="spec-val">${style.code} — ${escapeXml(style.name)}</span></div>
+      <div class="spec-row"><span class="spec-key">Kerapatan / Offset</span><span class="spec-val">Spasi ${cfg.letterSpacing}px • Offset ${offsetSpecVal}</span></div>
+      <div class="spec-row"><span class="spec-key">Warna</span><span class="spec-val">${colorHtml}</span></div>
+      <div class="spec-row"><span class="spec-key">Ukuran Sticker</span><span class="spec-val">${sizesHtml}</span></div>
+      <div class="spec-row"><span class="spec-key">Tambahan Karakter</span><span class="spec-val" style="${state.hasCharacter ? 'color:var(--primary-dark);' : 'color:var(--text-muted);'}">${escapeXml(charText)}</span></div>
+    `;
+    return;
+  }
+
+  // Multi-line per-line breakdown
+  const perLineHtml = lines.map((line, idx) => {
+    const cfg = getLineConfig(idx);
+    const font = getFontByCode(cfg.fontCode);
+    const style = getStyleByCode(cfg.styleCode);
+    const scalePct = Math.round((cfg.scale || 1) * 100);
+    return `
+      <div style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px dotted #cbd5e1;">
+        <div><strong>Baris ${idx + 1}:</strong> "${escapeXml(line)}" <span style="font-size:0.7rem;color:var(--primary-dark);">(${scalePct}%)</span></div>
+        <div style="font-size:0.72rem;color:var(--text-muted);">${font.code} ${escapeXml(font.name)} • ${style.code} ${escapeXml(style.name)} • Spasi ${cfg.letterSpacing}px</div>
+        <div style="margin-top:3px;">${buildColorHtmlForConfig(cfg, line)}</div>
+      </div>
+    `;
+  }).join('');
 
   els.specTable.innerHTML = `
-    <div class="spec-row"><span class="spec-key">Nama Sticker</span><span class="spec-val">${escapeXml((state.text || 'Nama Kamu').trim())}</span></div>
-    <div class="spec-row"><span class="spec-key">Font</span><span class="spec-val">${font.code} — ${escapeXml(font.name)}</span></div>
-    <div class="spec-row"><span class="spec-key">Style</span><span class="spec-val">${style.code} — ${escapeXml(style.name)}</span></div>
-    <div class="spec-row"><span class="spec-key">Kerapatan / Offset</span><span class="spec-val">Spasi ${state.letterSpacing}px • Offset ${offsetSpecVal}</span></div>
-    <div class="spec-row"><span class="spec-key">Warna</span><span class="spec-val">${colorHtml}</span></div>
+    <div class="spec-row"><span class="spec-key">Layout Teks</span><span class="spec-val">${lines.length} Baris • Rata ${getTextAlignLabel(state.textAlign)} • Jarak Baris ${state.lineHeight.toFixed(2)}x</span></div>
+    <div class="spec-row"><span class="spec-key">Detail Per Baris</span><span class="spec-val">${perLineHtml}</span></div>
     <div class="spec-row"><span class="spec-key">Ukuran Sticker</span><span class="spec-val">${sizesHtml}</span></div>
     <div class="spec-row"><span class="spec-key">Tambahan Karakter</span><span class="spec-val" style="${state.hasCharacter ? 'color:var(--primary-dark);' : 'color:var(--text-muted);'}">${escapeXml(charText)}</span></div>
   `;
 }
 
-// Toggle visibility of color controls depending on active style
+// Toggle visibility of color controls depending on active line's style
 function updateStyleControlVisibility() {
-  const s = state.styleCode;
+  const cfg = getActiveLineConfig();
+  const s = cfg.styleCode;
   els.solidColorGroup.classList.toggle('hidden', s === 'S05' || s === 'S06' || s === 'S07');
   els.offsetColorGroup.classList.toggle('hidden', s === 'S01' || s === 'S03');
   els.multiOffsetGroup.classList.toggle('hidden', s !== 'S03');
@@ -1075,8 +1398,9 @@ function updateStyleControlVisibility() {
 
 // Render Style Cards
 function renderStyles() {
+  const cfg = getActiveLineConfig();
   els.styleGrid.innerHTML = STYLES_CATALOG.map(s => `
-    <button type="button" class="style-card ${state.styleCode === s.code ? 'active' : ''}" data-style="${s.code}">
+    <button type="button" class="style-card ${cfg.styleCode === s.code ? 'active' : ''}" data-style="${s.code}">
       <span class="style-code" style="background:${s.badgeColor}">${s.code}</span>
       <div class="style-name">${s.name}</div>
       <div class="style-desc">${s.desc}</div>
@@ -1085,7 +1409,7 @@ function renderStyles() {
 
   els.styleGrid.querySelectorAll('.style-card').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.styleCode = btn.dataset.style;
+      applyToTargetLines(c => { c.styleCode = btn.dataset.style; });
       renderStyles();
       updateStyleControlVisibility();
       renderColorControls();
@@ -1096,23 +1420,29 @@ function renderStyles() {
 
 // Render Color Controls (Solid, Outline, S05 Custom Gradient, S06 Photo, S07 Color Mix)
 function renderColorControls() {
+  const cfg = getActiveLineConfig();
+
   // Solid colors
   els.solidColorSwatches.innerHTML = SOLID_COLORS.map(c => `
-    <button type="button" class="swatch ${state.solidColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
+    <button type="button" class="swatch ${cfg.solidColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
       style="background:${c.value}" title="${c.name}" data-color="${c.value}" data-name="${c.name}"></button>
-  `).join('') + `<input type="color" id="customSolidPicker" class="color-picker-native" value="${state.solidColor}" title="Pilih warna custom" />`;
+  `).join('') + `<input type="color" id="customSolidPicker" class="color-picker-native" value="${cfg.solidColor}" title="Pilih warna custom" />`;
 
   els.solidColorSwatches.querySelectorAll('.swatch').forEach(b => {
     b.addEventListener('click', () => {
-      state.solidColor = b.dataset.color;
-      state.solidColorName = b.dataset.name;
+      applyToTargetLines(c => {
+        c.solidColor = b.dataset.color;
+        c.solidColorName = b.dataset.name;
+      });
       renderColorControls();
       renderStickerPreview();
     });
   });
   document.getElementById('customSolidPicker').addEventListener('input', e => {
-    state.solidColor = e.target.value;
-    state.solidColorName = `Custom`;
+    applyToTargetLines(c => {
+      c.solidColor = e.target.value;
+      c.solidColorName = 'Custom';
+    });
     renderStickerPreview();
   });
 
@@ -1128,41 +1458,49 @@ function renderColorControls() {
     { name: 'Merah Cerah', value: '#ef4444' }
   ];
   els.offsetColorSwatches.innerHTML = OFFSET_SWATCHES.map(c => `
-    <button type="button" class="swatch ${state.offsetColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
+    <button type="button" class="swatch ${cfg.offsetColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
       style="background:${c.value}" title="${c.name}" data-color="${c.value}" data-name="${c.name}"></button>
-  `).join('') + `<input type="color" id="customOffsetPicker" class="color-picker-native" value="${state.offsetColor}" title="Pilih warna garis offset custom" />`;
+  `).join('') + `<input type="color" id="customOffsetPicker" class="color-picker-native" value="${cfg.offsetColor}" title="Pilih warna garis offset custom" />`;
 
   els.offsetColorSwatches.querySelectorAll('.swatch').forEach(b => {
     b.addEventListener('click', () => {
-      state.offsetColor = b.dataset.color;
-      state.offsetColorName = b.dataset.name;
+      applyToTargetLines(c => {
+        c.offsetColor = b.dataset.color;
+        c.offsetColorName = b.dataset.name;
+      });
       renderColorControls();
       renderStickerPreview();
     });
   });
   document.getElementById('customOffsetPicker').addEventListener('input', e => {
-    state.offsetColor = e.target.value;
-    state.offsetColorName = `Custom (${e.target.value.toUpperCase()})`;
+    applyToTargetLines(c => {
+      c.offsetColor = e.target.value;
+      c.offsetColorName = `Custom (${e.target.value.toUpperCase()})`;
+    });
     renderStickerPreview();
   });
 
   // Outline / 3D colors
   els.outlineColorSwatches.innerHTML = OUTLINE_COLORS.map(c => `
-    <button type="button" class="swatch ${state.outlineColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
+    <button type="button" class="swatch ${cfg.outlineColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
       style="background:${c.value}" title="${c.name}" data-color="${c.value}" data-name="${c.name}"></button>
-  `).join('') + `<input type="color" id="customOutlinePicker" class="color-picker-native" value="${state.outlineColor}" title="Pilih warna custom" />`;
+  `).join('') + `<input type="color" id="customOutlinePicker" class="color-picker-native" value="${cfg.outlineColor}" title="Pilih warna custom" />`;
 
   els.outlineColorSwatches.querySelectorAll('.swatch').forEach(b => {
     b.addEventListener('click', () => {
-      state.outlineColor = b.dataset.color;
-      state.outlineColorName = b.dataset.name;
+      applyToTargetLines(c => {
+        c.outlineColor = b.dataset.color;
+        c.outlineColorName = b.dataset.name;
+      });
       renderColorControls();
       renderStickerPreview();
     });
   });
   document.getElementById('customOutlinePicker').addEventListener('input', e => {
-    state.outlineColor = e.target.value;
-    state.outlineColorName = `Custom`;
+    applyToTargetLines(c => {
+      c.outlineColor = e.target.value;
+      c.outlineColorName = 'Custom';
+    });
     renderStickerPreview();
   });
 
@@ -1174,15 +1512,17 @@ function renderColorControls() {
 
   // S06 Photo Presets
   els.photoPresetBtns.innerHTML = PHOTO_PRESETS.map(p => `
-    <button type="button" class="icon-btn ${!state.customPhotoDataUrl && state.photoPresetId === p.id ? 'active' : ''}" data-photo="${p.id}">
+    <button type="button" class="icon-btn ${!cfg.customPhotoDataUrl && cfg.photoPresetId === p.id ? 'active' : ''}" data-photo="${p.id}">
       🖼️ ${p.name}
     </button>
   `).join('');
 
   els.photoPresetBtns.querySelectorAll('.icon-btn').forEach(b => {
     b.addEventListener('click', () => {
-      state.photoPresetId = b.dataset.photo;
-      state.customPhotoDataUrl = null;
+      applyToTargetLines(c => {
+        c.photoPresetId = b.dataset.photo;
+        c.customPhotoDataUrl = null;
+      });
       els.photoUploadInput.value = '';
       renderColorControls();
       renderStickerPreview();
@@ -1194,20 +1534,23 @@ function renderColorControls() {
 }
 
 function renderOffsetLayersControls() {
-  els.offsetLayersList.innerHTML = state.offsetLayers.map((layer, idx) => `
+  const cfg = getActiveLineConfig();
+  els.offsetLayersList.innerHTML = cfg.offsetLayers.map((layer, idx) => `
     <div class="offset-layer-row">
       <span class="offset-layer-tag">Layer ${idx + 1}</span>
       <input type="color" class="color-picker-native" data-layer-color="${idx}" value="${layer.color}" title="Warna Layer ${idx + 1}" />
       <input type="range" class="range-slider" data-layer-width="${idx}" min="4" max="32" step="1" value="${layer.width}" />
       <span class="grad-stop-pct" id="layerWidth_${idx}">${layer.width}px</span>
-      <button type="button" class="icon-btn" data-layer-del="${idx}" style="padding:4px 7px;${state.offsetLayers.length <= 2 ? 'opacity:0.35;' : ''}" ${state.offsetLayers.length <= 2 ? 'disabled' : ''} title="Hapus layer">✕</button>
+      <button type="button" class="icon-btn" data-layer-del="${idx}" style="padding:4px 7px;${cfg.offsetLayers.length <= 2 ? 'opacity:0.35;' : ''}" ${cfg.offsetLayers.length <= 2 ? 'disabled' : ''} title="Hapus layer">✕</button>
     </div>
   `).join('');
 
   els.offsetLayersList.querySelectorAll('[data-layer-color]').forEach(inp => {
     inp.addEventListener('input', e => {
       const i = parseInt(inp.dataset.layerColor, 10);
-      state.offsetLayers[i].color = e.target.value;
+      applyToTargetLines(c => {
+        if (c.offsetLayers[i]) c.offsetLayers[i].color = e.target.value;
+      });
       renderStickerPreview();
     });
   });
@@ -1215,18 +1558,24 @@ function renderOffsetLayersControls() {
   els.offsetLayersList.querySelectorAll('[data-layer-width]').forEach(inp => {
     inp.addEventListener('input', e => {
       const i = parseInt(inp.dataset.layerWidth, 10);
-      state.offsetLayers[i].width = parseInt(e.target.value, 10);
+      const val = parseInt(e.target.value, 10);
+      applyToTargetLines(c => {
+        if (c.offsetLayers[i]) c.offsetLayers[i].width = val;
+      });
       const lbl = document.getElementById(`layerWidth_${i}`);
-      if (lbl) lbl.textContent = `${state.offsetLayers[i].width}px`;
+      if (lbl) lbl.textContent = `${val}px`;
       renderStickerPreview();
     });
   });
 
   els.offsetLayersList.querySelectorAll('[data-layer-del]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (state.offsetLayers.length <= 2) return;
+      const activeCfg = getActiveLineConfig();
+      if (activeCfg.offsetLayers.length <= 2) return;
       const i = parseInt(btn.dataset.layerDel, 10);
-      state.offsetLayers.splice(i, 1);
+      applyToTargetLines(c => {
+        if (c.offsetLayers.length > 2 && i < c.offsetLayers.length) c.offsetLayers.splice(i, 1);
+      });
       renderOffsetLayersControls();
       renderStickerPreview();
     });
@@ -1234,10 +1583,11 @@ function renderOffsetLayersControls() {
 }
 
 function renderGradientControls() {
+  const cfg = getActiveLineConfig();
   els.gradientSwatches.innerHTML = GRADIENT_PRESETS.map(g => {
     const css = g.stops.map(s => `${s.color} ${s.pos}%`).join(', ');
     return `
-      <button type="button" class="gradient-pill ${state.gradientPresetId === g.id ? 'active' : ''}"
+      <button type="button" class="gradient-pill ${cfg.gradientPresetId === g.id ? 'active' : ''}"
         style="background:linear-gradient(90deg, ${css})" data-grad="${g.id}">
         ${g.name}
       </button>
@@ -1248,37 +1598,42 @@ function renderGradientControls() {
     b.addEventListener('click', () => {
       const preset = GRADIENT_PRESETS.find(x => x.id === b.dataset.grad);
       if (!preset) return;
-      state.gradientPresetId = preset.id;
-      state.gradientAngle = preset.angle;
-      state.gradientStops = preset.stops.map(s => ({ ...s }));
-      els.gradAngleSlider.value = state.gradientAngle;
-      els.gradAngleVal.textContent = `${state.gradientAngle}°`;
+      applyToTargetLines(c => {
+        c.gradientPresetId = preset.id;
+        c.gradientAngle = preset.angle;
+        c.gradientStops = preset.stops.map(s => ({ ...s }));
+      });
+      els.gradAngleSlider.value = preset.angle;
+      els.gradAngleVal.textContent = `${preset.angle}°`;
       renderGradientControls();
       renderStickerPreview();
     });
   });
 
   // Live gradient bar
-  const sorted = [...state.gradientStops].sort((a, b) => a.pos - b.pos);
-  els.gradBarPreview.style.background = `linear-gradient(${state.gradientAngle + 90}deg, ${sorted.map(s => `${s.color} ${s.pos}%`).join(', ')})`;
+  const sorted = [...cfg.gradientStops].sort((a, b) => a.pos - b.pos);
+  els.gradBarPreview.style.background = `linear-gradient(${cfg.gradientAngle + 90}deg, ${sorted.map(s => `${s.color} ${s.pos}%`).join(', ')})`;
 
   // Stop rows
-  els.gradStopsList.innerHTML = state.gradientStops.map((st, idx) => `
+  els.gradStopsList.innerHTML = cfg.gradientStops.map((st, idx) => `
     <div class="grad-stop-row">
       <input type="color" class="color-picker-native" data-stop-color="${idx}" value="${st.color}" title="Warna titik #${idx + 1}" />
       <input type="range" class="range-slider" data-stop-pos="${idx}" min="0" max="100" step="1" value="${st.pos}" />
       <span class="grad-stop-pct" id="stopPct_${idx}">${st.pos}%</span>
-      <button type="button" class="icon-btn" data-stop-del="${idx}" style="padding:4px 7px;" ${state.gradientStops.length <= 2 ? 'disabled style="opacity:0.35;padding:4px 7px;"' : ''} title="Hapus titik">✕</button>
+      <button type="button" class="icon-btn" data-stop-del="${idx}" style="padding:4px 7px;" ${cfg.gradientStops.length <= 2 ? 'disabled style="opacity:0.35;padding:4px 7px;"' : ''} title="Hapus titik">✕</button>
     </div>
   `).join('');
 
   els.gradStopsList.querySelectorAll('[data-stop-color]').forEach(inp => {
     inp.addEventListener('input', e => {
       const i = parseInt(inp.dataset.stopColor, 10);
-      state.gradientStops[i].color = e.target.value;
-      state.gradientPresetId = 'custom';
-      const s = [...state.gradientStops].sort((a, b) => a.pos - b.pos);
-      els.gradBarPreview.style.background = `linear-gradient(${state.gradientAngle + 90}deg, ${s.map(x => `${x.color} ${x.pos}%`).join(', ')})`;
+      applyToTargetLines(c => {
+        if (c.gradientStops[i]) c.gradientStops[i].color = e.target.value;
+        c.gradientPresetId = 'custom';
+      });
+      const cur = getActiveLineConfig();
+      const s = [...cur.gradientStops].sort((a, b) => a.pos - b.pos);
+      els.gradBarPreview.style.background = `linear-gradient(${cur.gradientAngle + 90}deg, ${s.map(x => `${x.color} ${x.pos}%`).join(', ')})`;
       renderStickerPreview();
     });
   });
@@ -1286,22 +1641,28 @@ function renderGradientControls() {
   els.gradStopsList.querySelectorAll('[data-stop-pos]').forEach(inp => {
     inp.addEventListener('input', e => {
       const i = parseInt(inp.dataset.stopPos, 10);
-      state.gradientStops[i].pos = parseInt(e.target.value, 10);
-      state.gradientPresetId = 'custom';
+      const val = parseInt(e.target.value, 10);
+      applyToTargetLines(c => {
+        if (c.gradientStops[i]) c.gradientStops[i].pos = val;
+        c.gradientPresetId = 'custom';
+      });
       const lbl = document.getElementById(`stopPct_${i}`);
-      if (lbl) lbl.textContent = `${state.gradientStops[i].pos}%`;
-      const s = [...state.gradientStops].sort((a, b) => a.pos - b.pos);
-      els.gradBarPreview.style.background = `linear-gradient(${state.gradientAngle + 90}deg, ${s.map(x => `${x.color} ${x.pos}%`).join(', ')})`;
+      if (lbl) lbl.textContent = `${val}%`;
+      const cur = getActiveLineConfig();
+      const s = [...cur.gradientStops].sort((a, b) => a.pos - b.pos);
+      els.gradBarPreview.style.background = `linear-gradient(${cur.gradientAngle + 90}deg, ${s.map(x => `${x.color} ${x.pos}%`).join(', ')})`;
       renderStickerPreview();
     });
   });
 
   els.gradStopsList.querySelectorAll('[data-stop-del]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (state.gradientStops.length <= 2) return;
+      if (getActiveLineConfig().gradientStops.length <= 2) return;
       const i = parseInt(btn.dataset.stopDel, 10);
-      state.gradientStops.splice(i, 1);
-      state.gradientPresetId = 'custom';
+      applyToTargetLines(c => {
+        if (c.gradientStops.length > 2 && i < c.gradientStops.length) c.gradientStops.splice(i, 1);
+        c.gradientPresetId = 'custom';
+      });
       renderGradientControls();
       renderStickerPreview();
     });
@@ -1309,11 +1670,13 @@ function renderGradientControls() {
 }
 
 function renderColorMixControls() {
-  syncLetterColorsLength();
+  syncLineConfigs();
+  const cfg = getActiveLineConfig();
+  const activeText = getActiveLineText();
 
   // Preset palette pills
   els.colorMixPresetRow.innerHTML = COLOR_MIX_PRESETS.map(p => `
-    <button type="button" class="icon-btn ${state.colorMixPresetId === p.id ? 'active' : ''}" data-mix-preset="${p.id}">
+    <button type="button" class="icon-btn ${cfg.colorMixPresetId === p.id ? 'active' : ''}" data-mix-preset="${p.id}">
       <span style="display:inline-flex;gap:2px;">${p.colors.slice(0, 4).map(c => `<span style="width:9px;height:9px;border-radius:50%;background:${c};display:inline-block;"></span>`).join('')}</span>
       ${p.name}
     </button>
@@ -1323,18 +1686,20 @@ function renderColorMixControls() {
     btn.addEventListener('click', () => {
       const p = COLOR_MIX_PRESETS.find(x => x.id === btn.dataset.mixPreset);
       if (!p) return;
-      state.colorMixPresetId = p.id;
-      const chars = getNonSpaceChars(state.text || 'Nama');
-      state.letterColors = chars.map((_, idx) => p.colors[idx % p.colors.length]);
+      applyToTargetLines((c, _, lineTxt) => {
+        c.colorMixPresetId = p.id;
+        const chars = getNonSpaceChars(lineTxt || 'Nama');
+        c.letterColors = chars.map((_, idx) => p.colors[idx % p.colors.length]);
+      });
       renderColorMixControls();
       renderStickerPreview();
     });
   });
 
-  // Per-letter pickers
-  const chars = getNonSpaceChars(state.text || 'Nama');
+  // Per-letter pickers for active line
+  const chars = getNonSpaceChars(activeText || 'Nama');
   els.letterColorsGrid.innerHTML = chars.map((ch, idx) => {
-    const col = state.letterColors[idx] || '#ec4899';
+    const col = cfg.letterColors[idx] || '#ec4899';
     return `
       <div class="letter-color-chip">
         <span class="letter-idx">#${idx + 1}</span>
@@ -1347,8 +1712,10 @@ function renderColorMixControls() {
   els.letterColorsGrid.querySelectorAll('[data-letter-idx]').forEach(inp => {
     inp.addEventListener('input', e => {
       const i = parseInt(inp.dataset.letterIdx, 10);
-      state.letterColors[i] = e.target.value;
-      state.colorMixPresetId = 'custom';
+      applyToTargetLines(c => {
+        c.letterColors[i] = e.target.value;
+        c.colorMixPresetId = 'custom';
+      });
       const charEl = inp.parentElement.querySelector('.letter-char');
       if (charEl) charEl.style.color = e.target.value;
       renderStickerPreview();
@@ -1403,7 +1770,11 @@ function renderCategoryTabs() {
 
 function renderFontGrid() {
   const q = state.searchQuery.trim().toLowerCase();
-  const sampleText = (state.text || 'AQILLA').trim() || 'AQILLA';
+  const cfg = getActiveLineConfig();
+  const lines = getTextLines(state.text);
+  const sampleText = (state.activeLineIdx >= 0 && lines[state.activeLineIdx])
+    ? lines[state.activeLineIdx]
+    : lines.join(' ');
 
   const filtered = FONTS_CATALOG.filter(f => {
     const matchCat = state.categoryFilter === 'all' || f.category === state.categoryFilter;
@@ -1419,7 +1790,7 @@ function renderFontGrid() {
   }
 
   els.fontGrid.innerHTML = filtered.map(f => `
-    <div class="font-card ${state.fontCode === f.code ? 'active' : ''}" data-font="${f.code}">
+    <div class="font-card ${cfg.fontCode === f.code ? 'active' : ''}" data-font="${f.code}">
       <div class="font-card-head">
         <span class="font-code">${f.code}</span>
         <span class="font-label">${f.name}</span>
@@ -1432,7 +1803,7 @@ function renderFontGrid() {
 
   els.fontGrid.querySelectorAll('.font-card').forEach(card => {
     card.addEventListener('click', () => {
-      state.fontCode = card.dataset.font;
+      applyToTargetLines(c => { c.fontCode = card.dataset.font; });
       renderFontGrid();
       renderStickerPreview();
     });
@@ -1493,14 +1864,18 @@ function loadStickerSvgAsImage() {
 async function exportSpecSheetPng() {
   try {
     const stickerImg = await loadStickerSvgAsImage();
-    const font = getFontByCode(state.fontCode);
-    const style = getStyleByCode(state.styleCode);
+    const textLines = getTextLines(state.text);
+    const isMulti = textLines.length > 1;
+    const cfg0 = getLineConfig(0);
+    const font0 = getFontByCode(cfg0.fontCode);
+    const style0 = getStyleByCode(cfg0.styleCode);
     const layoutData = calculateSheetLayout();
     const sizes = layoutData.perSizeResults;
     const extraSizeHeight = Math.max(0, sizes.length) * 34;
+    const extraLinesHeight = isMulti ? textLines.length * 64 : 0;
 
     const W = 1400;
-    const H = 1120 + extraSizeHeight;
+    const H = 1120 + extraSizeHeight + extraLinesHeight;
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -1546,7 +1921,7 @@ async function exportSpecSheetPng() {
     ctx.drawImage(stickerImg, stageX + (stageW - drawW) / 2, stageY + (stageH - drawH) / 2, drawW, drawH);
 
     // Spec Details Container
-    const boxX = 54, boxY = 568, boxW = W - 108, boxH = 500 + extraSizeHeight;
+    const boxX = 54, boxY = 568, boxW = W - 108, boxH = 500 + extraSizeHeight + extraLinesHeight;
     roundRectPath(ctx, boxX, boxY, boxW, boxH, 26);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
@@ -1586,82 +1961,108 @@ async function exportSpecSheetPng() {
       curY += stepH;
     };
 
-    drawRow('NAMA STICKER', (state.text || 'Nama Kamu').trim());
-    drawRow('FONT KATALOG', `${font.code} — ${font.name}   (Kerapatan Huruf: ${state.letterSpacing} px)`);
-    const styleOffsetSummary = state.styleCode === 'S01'
-      ? 'Tanpa Offset'
-      : state.styleCode === 'S03'
-        ? `${state.offsetLayers.length} Layer (${state.offsetLayers.map((l, i) => `L${i + 1}:${l.width}px`).join(' + ')})`
-        : `${state.offsetThickness}px • ${state.offsetColorName} ${state.offsetColor.toUpperCase()}`;
-    drawRow('STYLE HURUF', `${style.code} — ${style.name}   (Offset: ${styleOffsetSummary})`);
+    if (!isMulti) {
+      drawRow('NAMA STICKER', textLines[0]);
+      drawRow('FONT KATALOG', `${font0.code} — ${font0.name}   (Kerapatan Huruf: ${cfg0.letterSpacing} px)`);
+      const styleOffsetSummary = cfg0.styleCode === 'S01'
+        ? 'Tanpa Offset'
+        : cfg0.styleCode === 'S03'
+          ? `${cfg0.offsetLayers.length} Layer (${cfg0.offsetLayers.map((l, i) => `L${i + 1}:${l.width}px`).join(' + ')})`
+          : `${cfg0.offsetThickness}px • ${cfg0.offsetColorName} ${cfg0.offsetColor.toUpperCase()}`;
+      drawRow('STYLE HURUF', `${style0.code} — ${style0.name}   (Offset: ${styleOffsetSummary})`);
 
-    // Row 4: Warna yang digunakan (with visual swatches!)
-    drawRow('WARNA DIGUNAKAN', '', (x, y) => {
-      if (state.styleCode === 'S05') {
-        const sorted = [...state.gradientStops].sort((a, b) => a.pos - b.pos);
-        const g = ctx.createLinearGradient(x, y - 18, x + 220, y - 18);
-        sorted.forEach(s => g.addColorStop(s.pos / 100, s.color));
-        roundRectPath(ctx, x, y - 20, 220, 24, 12);
-        ctx.fillStyle = g;
-        ctx.fill();
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.stroke();
-        ctx.fillStyle = '#0f172a';
-        ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
-        const txt = `Arah ${state.gradientAngle}° • ` + sorted.map(s => `${s.color.toUpperCase()}(${s.pos}%)`).join(' → ');
-        wrapCanvasText(ctx, txt, x + 236, y - 2, maxValW - 236, 24);
-      } else if (state.styleCode === 'S07') {
-        const chars = getNonSpaceChars(state.text || 'Nama');
-        let cxPos = x;
-        chars.slice(0, 12).forEach((ch, idx) => {
-          const col = state.letterColors[idx] || '#ec4899';
-          ctx.fillStyle = col;
-          ctx.beginPath();
-          ctx.arc(cxPos + 10, y - 8, 10, 0, Math.PI * 2);
+      // Row 4: Warna yang digunakan (with visual swatches!)
+      drawRow('WARNA DIGUNAKAN', '', (x, y) => {
+        if (cfg0.styleCode === 'S05') {
+          const sorted = [...cfg0.gradientStops].sort((a, b) => a.pos - b.pos);
+          const g = ctx.createLinearGradient(x, y - 18, x + 220, y - 18);
+          sorted.forEach(s => g.addColorStop(s.pos / 100, s.color));
+          roundRectPath(ctx, x, y - 20, 220, 24, 12);
+          ctx.fillStyle = g;
           ctx.fill();
           ctx.strokeStyle = '#cbd5e1';
           ctx.stroke();
           ctx.fillStyle = '#0f172a';
-          ctx.font = '800 19px "Plus Jakarta Sans", system-ui, sans-serif';
-          ctx.fillText(ch, cxPos + 26, y - 1);
-          cxPos += 62;
-        });
-      } else if (state.styleCode === 'S06') {
-        ctx.fillStyle = '#0f172a';
-        ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText(getColorSummaryText(), x, y);
-      } else if (state.styleCode === 'S03') {
-        let cxPos = x;
-        // Main letter color + each offset layer dot
-        const chips = [{ col: state.solidColor, lbl: 'Huruf' }, ...state.offsetLayers.map((l, i) => ({ col: l.color, lbl: `L${i + 1}(${l.color.toUpperCase()})` }))];
-        chips.forEach(ch => {
-          ctx.fillStyle = ch.col;
+          ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
+          const txt = `Arah ${cfg0.gradientAngle}° • ` + sorted.map(s => `${s.color.toUpperCase()}(${s.pos}%)`).join(' → ');
+          wrapCanvasText(ctx, txt, x + 236, y - 2, maxValW - 236, 24);
+        } else if (cfg0.styleCode === 'S07') {
+          const chars = getNonSpaceChars(textLines[0] || 'Nama');
+          let cxPos = x;
+          chars.slice(0, 12).forEach((ch, idx) => {
+            const col = cfg0.letterColors[idx] || '#ec4899';
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.arc(cxPos + 10, y - 8, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.stroke();
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '800 19px "Plus Jakarta Sans", system-ui, sans-serif';
+            ctx.fillText(ch, cxPos + 26, y - 1);
+            cxPos += 62;
+          });
+        } else if (cfg0.styleCode === 'S06') {
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText(getColorSummaryTextForConfig(cfg0, textLines[0]), x, y);
+        } else if (cfg0.styleCode === 'S03') {
+          let cxPos = x;
+          const chips = [{ col: cfg0.solidColor, lbl: 'Huruf' }, ...cfg0.offsetLayers.map((l, i) => ({ col: l.color, lbl: `L${i + 1}(${l.color.toUpperCase()})` }))];
+          chips.forEach(ch => {
+            ctx.fillStyle = ch.col;
+            ctx.beginPath();
+            ctx.arc(cxPos + 10, y - 8, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#94a3b8';
+            ctx.stroke();
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
+            ctx.fillText(ch.lbl, cxPos + 25, y - 2);
+            cxPos += ctx.measureText(ch.lbl).width + 42;
+          });
+        } else {
+          ctx.fillStyle = cfg0.solidColor;
           ctx.beginPath();
-          ctx.arc(cxPos + 10, y - 8, 10, 0, Math.PI * 2);
+          ctx.arc(x + 12, y - 8, 12, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = '#94a3b8';
           ctx.stroke();
           ctx.fillStyle = '#0f172a';
-          ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
-          ctx.fillText(ch.lbl, cxPos + 25, y - 2);
-          cxPos += ctx.measureText(ch.lbl).width + 42;
-        });
-      } else {
-        ctx.fillStyle = state.solidColor;
-        ctx.beginPath();
-        ctx.arc(x + 12, y - 8, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#94a3b8';
-        ctx.stroke();
-        ctx.fillStyle = '#0f172a';
-        ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
-        let label = `${state.solidColorName} (${state.solidColor.toUpperCase()})`;
-        if (state.styleCode === 'S04') {
-          label += `  +  3D ${state.outlineColorName} (${state.outlineColor.toUpperCase()})`;
+          ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
+          let label = `${cfg0.solidColorName} (${cfg0.solidColor.toUpperCase()})`;
+          if (cfg0.styleCode === 'S04') {
+            label += `  +  3D ${cfg0.outlineColorName} (${cfg0.outlineColor.toUpperCase()})`;
+          }
+          ctx.fillText(label, x + 34, y);
         }
-        ctx.fillText(label, x + 34, y);
-      }
-    });
+      });
+    } else {
+      drawRow(
+        'LAYOUT TEKS',
+        `${textLines.length} Baris  •  Rata ${getTextAlignLabel(state.textAlign)}  •  Jarak Antar Baris ${state.lineHeight.toFixed(2)}x`
+      );
+      const perLineRowH = Math.max(rowGap, textLines.length * 64 + 28);
+      drawRow('DETAIL PER BARIS', '', (x, y) => {
+        textLines.forEach((line, idx) => {
+          const c = getLineConfig(idx);
+          const f = getFontByCode(c.fontCode);
+          const st = getStyleByCode(c.styleCode);
+          const scPct = Math.round((c.scale || 1) * 100);
+          const lineY = y + idx * 64;
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '800 21px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText(
+            `Baris ${idx + 1}: "${line}"  (${scPct}%)  —  ${f.code} ${f.name}  •  ${st.code} ${st.name}  •  Spasi ${c.letterSpacing}px`,
+            x,
+            lineY
+          );
+          ctx.fillStyle = '#475569';
+          ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText(`Warna: ${getColorSummaryTextForConfig(c, line)}`.slice(0, 96), x, lineY + 26);
+        });
+      }, perLineRowH);
+    }
 
     // Row 5: Ukuran Sticker (1 Lembar 19x15 cm + Estimasi Pcs)
     const sizeRowH = rowGap + extraSizeHeight;
@@ -1698,9 +2099,9 @@ async function exportSpecSheetPng() {
     wrapCanvasText(ctx, charText, valX, curY, maxValW, 30);
 
     // Trigger Download
-    const safeName = (state.text || 'sticker').trim().replace(/[^a-z0-9_-]/gi, '_');
+    const safeName = textLines.join('_').replace(/[^a-z0-9_-]/gi, '_').replace(/_+/g, '_').slice(0, 40) || 'sticker';
     const a = document.createElement('a');
-    a.download = `Order_StickerUV_${safeName}_${font.code.replace('#', 'F')}_${style.code}.png`;
+    a.download = `Order_StickerUV_${safeName}_${font0.code.replace('#', 'F')}_${style0.code}.png`;
     a.href = canvas.toDataURL('image/png');
     a.click();
     showToast('Gambar Spesifikasi Order berhasil di-export!');
@@ -1720,9 +2121,10 @@ async function downloadStickerOnlyPng() {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    const safeName = (state.text || 'sticker').trim().replace(/[^a-z0-9_-]/gi, '_');
+    const cfg0 = getLineConfig(0);
+    const safeName = getTextLines(state.text).join('_').replace(/[^a-z0-9_-]/gi, '_').replace(/_+/g, '_').slice(0, 40) || 'sticker';
     const a = document.createElement('a');
-    a.download = `Preview_${safeName}_${state.fontCode.replace('#', 'F')}_${state.styleCode}.png`;
+    a.download = `Preview_${safeName}_${cfg0.fontCode.replace('#', 'F')}_${cfg0.styleCode}.png`;
     a.href = canvas.toDataURL('image/png');
     a.click();
     showToast('Preview sticker transparan disimpan!');
@@ -1733,8 +2135,6 @@ async function downloadStickerOnlyPng() {
 
 // WhatsApp Share Text
 function sendToWhatsApp() {
-  const font = getFontByCode(state.fontCode);
-  const style = getStyleByCode(state.styleCode);
   const layoutData = calculateSheetLayout();
   const sizesLines = layoutData.perSizeResults.map((res, idx) => {
     const d = res.dims;
@@ -1744,15 +2144,38 @@ function sendToWhatsApp() {
     ? `Ya — ${state.characterDesc.trim() || '(akan dijelaskan)'}`
     : 'Tidak ada';
 
+  const textLines = getTextLines(state.text);
+  let detailLines = [];
+  if (textLines.length === 1) {
+    const cfg = getLineConfig(0);
+    const font = getFontByCode(cfg.fontCode);
+    const style = getStyleByCode(cfg.styleCode);
+    detailLines = [
+      `• *Nama:* ${textLines[0]}`,
+      `• *Font:* ${font.code} (${font.name})`,
+      `• *Style:* ${style.code} (${style.name})`,
+      `• *Kerapatan Huruf:* ${cfg.letterSpacing} px`,
+      `• *Tebal Offset:* ${cfg.styleCode === 'S01' ? 'Tanpa Offset' : cfg.offsetThickness + ' px'}`,
+      `• *Warna:* ${getColorSummaryTextForConfig(cfg, textLines[0])}`
+    ];
+  } else {
+    detailLines = [
+      `• *Layout Teks:* ${textLines.length} Baris (Rata ${getTextAlignLabel(state.textAlign)}, Jarak Baris ${state.lineHeight.toFixed(2)}x)`,
+      ...textLines.map((line, idx) => {
+        const c = getLineConfig(idx);
+        const f = getFontByCode(c.fontCode);
+        const st = getStyleByCode(c.styleCode);
+        const scPct = Math.round((c.scale || 1) * 100);
+        const offTxt = c.styleCode === 'S01' ? 'Tanpa Offset' : `${c.offsetThickness}px`;
+        return `   *Baris ${idx + 1}:* "${line}" (${scPct}%)\n     Font: ${f.code} (${f.name}) | Style: ${st.code} (${st.name}) | Spasi: ${c.letterSpacing}px | Offset: ${offTxt}\n     Warna: ${getColorSummaryTextForConfig(c, line)}`;
+      })
+    ];
+  }
+
   const lines = [
     `Halo *${state.settings.storeName}*, saya mau order *Sticker UV Nama (1 Lembar 19×15 cm)* ✨`,
     '',
-    `• *Nama:* ${(state.text || 'Nama Kamu').trim()}`,
-    `• *Font:* ${font.code} (${font.name})`,
-    `• *Style:* ${style.code} (${style.name})`,
-    `• *Kerapatan Huruf:* ${state.letterSpacing} px`,
-    `• *Tebal Offset:* ${state.styleCode === 'S01' ? 'Tanpa Offset' : state.offsetThickness + ' px'}`,
-    `• *Warna:* ${getColorSummaryText()}`,
+    ...detailLines,
     `• *Ukuran dalam 1 Lembar 19×15 cm (Total ±${layoutData.totalPcs} pcs):*`,
     ...sizesLines,
     `• *Tambahan Karakter:* ${charText}`,
@@ -1775,8 +2198,9 @@ function closeModal(id) { document.getElementById(id).classList.remove('open'); 
 function bindEvents() {
   els.nameInput.addEventListener('input', e => {
     state.text = e.target.value;
-    syncLetterColorsLength();
-    if (state.styleCode === 'S07') renderColorMixControls();
+    syncLineConfigs();
+    syncSlidersToActiveLine();
+    if (getActiveLineConfig().styleCode === 'S07') renderColorMixControls();
     renderStickerPreview();
     renderFontGrid();
   });
@@ -1785,58 +2209,122 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       state.text = btn.dataset.sample;
       els.nameInput.value = state.text;
-      syncLetterColorsLength();
-      if (state.styleCode === 'S07') renderColorMixControls();
+      syncLineConfigs();
+      syncSlidersToActiveLine();
+      if (getActiveLineConfig().styleCode === 'S07') renderColorMixControls();
       renderStickerPreview();
       renderFontGrid();
     });
   });
 
+  // Samakan semua baris mengikuti baris aktif
+  if (els.syncAllLinesBtn) {
+    els.syncAllLinesBtn.addEventListener('click', () => {
+      const src = getActiveLineConfig();
+      const lines = getTextLines(state.text);
+      for (let i = 0; i < lines.length; i++) {
+        state.lineConfigs[i] = createLineConfig(src);
+        syncLineLetterColors(state.lineConfigs[i], lines[i]);
+      }
+      renderStyles();
+      updateStyleControlVisibility();
+      renderColorControls();
+      renderFontGrid();
+      renderStickerPreview();
+      showToast('Font, style & warna semua baris disamakan!');
+    });
+  }
+
   // Letter spacing slider
   els.letterSpacingSlider.addEventListener('input', e => {
-    state.letterSpacing = parseInt(e.target.value, 10);
-    els.letterSpacingVal.textContent = `${state.letterSpacing} px`;
+    const val = parseInt(e.target.value, 10);
+    applyToTargetLines(c => { c.letterSpacing = val; });
+    els.letterSpacingVal.textContent = `${val} px`;
     renderStickerPreview();
   });
   els.resetSpacingBtn.addEventListener('click', () => {
-    state.letterSpacing = 0;
+    applyToTargetLines(c => { c.letterSpacing = 0; });
     els.letterSpacingSlider.value = 0;
     els.letterSpacingVal.textContent = '0 px';
     renderStickerPreview();
   });
 
+  // Line height slider (multi-line)
+  els.lineHeightSlider.addEventListener('input', e => {
+    state.lineHeight = parseFloat(e.target.value);
+    els.lineHeightVal.textContent = `${state.lineHeight.toFixed(2)}x`;
+    renderStickerPreview();
+  });
+  els.resetLineHeightBtn.addEventListener('click', () => {
+    state.lineHeight = 1.0;
+    els.lineHeightSlider.value = 1.0;
+    els.lineHeightVal.textContent = '1.00x';
+    renderStickerPreview();
+  });
+
+  // Line scale slider (per-line relative font size)
+  els.lineScaleSlider.addEventListener('input', e => {
+    const pct = parseInt(e.target.value, 10);
+    applyToTargetLines(c => { c.scale = pct / 100; });
+    els.lineScaleVal.textContent = `${pct}%`;
+    renderStickerPreview();
+  });
+  els.resetLineScaleBtn.addEventListener('click', () => {
+    applyToTargetLines(c => { c.scale = 1.0; });
+    els.lineScaleSlider.value = 100;
+    els.lineScaleVal.textContent = '100%';
+    renderStickerPreview();
+  });
+
+  // Text alignment buttons (multi-line)
+  els.textAlignGroup.querySelectorAll('.align-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.textAlign = btn.dataset.align;
+      els.textAlignGroup.querySelectorAll('.align-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderStickerPreview();
+    });
+  });
+
   // Offset thickness slider
   els.offsetSlider.addEventListener('input', e => {
-    state.offsetThickness = parseInt(e.target.value, 10);
-    els.offsetThicknessVal.textContent = `${state.offsetThickness} px`;
+    const val = parseInt(e.target.value, 10);
+    applyToTargetLines(c => { c.offsetThickness = val; });
+    els.offsetThicknessVal.textContent = `${val} px`;
     renderStickerPreview();
   });
   els.resetOffsetBtn.addEventListener('click', () => {
-    state.offsetThickness = 22;
+    applyToTargetLines(c => { c.offsetThickness = 22; });
     els.offsetSlider.value = 22;
     els.offsetThicknessVal.textContent = '22 px';
     renderStickerPreview();
   });
 
-  // Randomize combo
+  // Randomize combo (for active line or all lines)
   els.randomComboBtn.addEventListener('click', () => {
     const randFont = FONTS_CATALOG[Math.floor(Math.random() * FONTS_CATALOG.length)];
     const randStyle = STYLES_CATALOG[Math.floor(Math.random() * STYLES_CATALOG.length)];
     const randColor = SOLID_COLORS[Math.floor(Math.random() * (SOLID_COLORS.length - 1))];
     const randGrad = GRADIENT_PRESETS[Math.floor(Math.random() * GRADIENT_PRESETS.length)];
-    state.fontCode = randFont.code;
-    state.styleCode = randStyle.code;
-    state.solidColor = randColor.value;
-    state.solidColorName = randColor.name;
-    state.gradientPresetId = randGrad.id;
-    state.gradientAngle = randGrad.angle;
-    state.gradientStops = randGrad.stops.map(s => ({ ...s }));
+    applyToTargetLines(c => {
+      c.fontCode = randFont.code;
+      c.styleCode = randStyle.code;
+      c.solidColor = randColor.value;
+      c.solidColorName = randColor.name;
+      c.gradientPresetId = randGrad.id;
+      c.gradientAngle = randGrad.angle;
+      c.gradientStops = randGrad.stops.map(s => ({ ...s }));
+    });
+    syncSlidersToActiveLine();
     renderStyles();
     updateStyleControlVisibility();
     renderColorControls();
     renderFontGrid();
     renderStickerPreview();
-    showToast(`Gaya acak: ${randFont.code} + ${randStyle.code}`);
+    const targetLbl = getTextLines(state.text).length > 1 && state.activeLineIdx >= 0
+      ? `Baris ${state.activeLineIdx + 1}: `
+      : '';
+    showToast(`Gaya acak ${targetLbl}${randFont.code} + ${randStyle.code}`);
   });
 
   // Preview background switcher
@@ -1850,44 +2338,60 @@ function bindEvents() {
 
   // S03 Add Offset Layer button
   els.addOffsetLayerBtn.addEventListener('click', () => {
-    if (state.offsetLayers.length >= 6) {
+    if (getActiveLineConfig().offsetLayers.length >= 6) {
       showToast('Maksimal 6 layer offset ya!');
       return;
     }
     const palette = ['#facc15', '#ec4899', '#38bdf8', '#10b981', '#0f172a', '#ffffff'];
-    const nextCol = palette[state.offsetLayers.length % palette.length];
-    state.offsetLayers.push({ color: nextCol, width: 12 });
+    applyToTargetLines(c => {
+      if (c.offsetLayers.length < 6) {
+        const nextCol = palette[c.offsetLayers.length % palette.length];
+        c.offsetLayers.push({ color: nextCol, width: 12 });
+      }
+    });
     renderOffsetLayersControls();
     renderStickerPreview();
   });
 
   // S05 Custom Gradient controls
   els.addGradStopBtn.addEventListener('click', () => {
-    if (state.gradientStops.length >= 8) {
+    if (getActiveLineConfig().gradientStops.length >= 8) {
       showToast('Maksimal 8 titik warna gradasi ya!');
       return;
     }
     const randomCol = SOLID_COLORS[Math.floor(Math.random() * (SOLID_COLORS.length - 2))].value;
-    state.gradientStops.push({ color: randomCol, pos: 50 });
-    state.gradientPresetId = 'custom';
+    applyToTargetLines(c => {
+      if (c.gradientStops.length < 8) {
+        c.gradientStops.push({ color: randomCol, pos: 50 });
+        c.gradientPresetId = 'custom';
+      }
+    });
     renderGradientControls();
     renderStickerPreview();
   });
 
   els.gradAngleSlider.addEventListener('input', e => {
-    state.gradientAngle = parseInt(e.target.value, 10);
-    els.gradAngleVal.textContent = `${state.gradientAngle}°`;
-    state.gradientPresetId = 'custom';
-    const s = [...state.gradientStops].sort((a, b) => a.pos - b.pos);
-    els.gradBarPreview.style.background = `linear-gradient(${state.gradientAngle + 90}deg, ${s.map(x => `${x.color} ${x.pos}%`).join(', ')})`;
+    const angle = parseInt(e.target.value, 10);
+    applyToTargetLines(c => {
+      c.gradientAngle = angle;
+      c.gradientPresetId = 'custom';
+    });
+    els.gradAngleVal.textContent = `${angle}°`;
+    const cur = getActiveLineConfig();
+    const s = [...cur.gradientStops].sort((a, b) => a.pos - b.pos);
+    els.gradBarPreview.style.background = `linear-gradient(${cur.gradientAngle + 90}deg, ${s.map(x => `${x.color} ${x.pos}%`).join(', ')})`;
     renderStickerPreview();
   });
 
   document.querySelectorAll('[data-angle]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.gradientAngle = parseInt(btn.dataset.angle, 10);
-      els.gradAngleSlider.value = state.gradientAngle;
-      els.gradAngleVal.textContent = `${state.gradientAngle}°`;
+      const angle = parseInt(btn.dataset.angle, 10);
+      applyToTargetLines(c => {
+        c.gradientAngle = angle;
+        c.gradientPresetId = 'custom';
+      });
+      els.gradAngleSlider.value = angle;
+      els.gradAngleVal.textContent = `${angle}°`;
       renderGradientControls();
       renderStickerPreview();
     });
@@ -1899,7 +2403,7 @@ function bindEvents() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = ev => {
-      state.customPhotoDataUrl = ev.target.result;
+      applyToTargetLines(c => { c.customPhotoDataUrl = ev.target.result; });
       renderColorControls();
       renderStickerPreview();
       showToast('Foto custom terpasang di dalam huruf!');
@@ -1909,10 +2413,12 @@ function bindEvents() {
 
   // S07 Randomize per-letter colors
   els.randomMixColorsBtn.addEventListener('click', () => {
-    const chars = getNonSpaceChars(state.text || 'Nama');
     const pool = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
-    state.letterColors = chars.map(() => pool[Math.floor(Math.random() * pool.length)]);
-    state.colorMixPresetId = 'custom';
+    applyToTargetLines((c, _, lineTxt) => {
+      const chars = getNonSpaceChars(lineTxt || 'Nama');
+      c.letterColors = chars.map(() => pool[Math.floor(Math.random() * pool.length)]);
+      c.colorMixPresetId = 'custom';
+    });
     renderColorMixControls();
     renderStickerPreview();
   });
