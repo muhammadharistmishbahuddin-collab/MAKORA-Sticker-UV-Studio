@@ -565,6 +565,24 @@ body {
   border: 1px solid var(--border);
 }
 
+.offset-layer-row {
+  display: grid;
+  grid-template-columns: auto 34px 1fr 48px 32px;
+  gap: 8px;
+  align-items: center;
+  background: #fff;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.offset-layer-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .grad-stop-pct {
   font-size: 0.76rem;
   font-weight: 800;

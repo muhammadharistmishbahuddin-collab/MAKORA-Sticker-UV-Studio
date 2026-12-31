@@ -13,8 +13,15 @@ const state = {
   offsetThickness: 22,
   solidColor: '#e11d74',
   solidColorName: 'Pink Fuchsia',
+  offsetColor: '#ffffff',
+  offsetColorName: 'Putih Bersih',
   outlineColor: '#4c1d95',
   outlineColorName: 'Ungu Gelap',
+  // S03 Multi-Layer Offset state (dari dalam ke luar)
+  offsetLayers: [
+    { color: '#ffffff', width: 14 },
+    { color: '#4c1d95', width: 14 }
+  ],
   // S05 Custom Gradient state
   gradientPresetId: 'rainbow-bright',
   gradientAngle: 0,
@@ -65,6 +72,12 @@ const els = {
   styleGrid: document.getElementById('styleGrid'),
   solidColorGroup: document.getElementById('solidColorGroup'),
   solidColorSwatches: document.getElementById('solidColorSwatches'),
+  offsetColorGroup: document.getElementById('offsetColorGroup'),
+  offsetColorLabel: document.getElementById('offsetColorLabel'),
+  offsetColorSwatches: document.getElementById('offsetColorSwatches'),
+  multiOffsetGroup: document.getElementById('multiOffsetGroup'),
+  offsetLayersList: document.getElementById('offsetLayersList'),
+  addOffsetLayerBtn: document.getElementById('addOffsetLayerBtn'),
   outlineColorGroup: document.getElementById('outlineColorGroup'),
   outlineColorLabel: document.getElementById('outlineColorLabel'),
   outlineColorSwatches: document.getElementById('outlineColorSwatches'),
@@ -293,19 +306,26 @@ function renderStickerPreview() {
     case 'S02': {
       body = `
         <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text ${textAttrs} fill="${state.solidColor}" stroke="#ffffff" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">${safeText}</text>
+          <text ${textAttrs} fill="${state.solidColor}" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">${safeText}</text>
         </g>
       `;
       break;
     }
 
     case 'S03': {
-      const innerW = Math.max(8, Math.round(offsetW * 0.72));
-      const outerW = innerW + Math.max(10, Math.round(offsetW * 0.75));
+      // Multi-Layer Offset Contour: render from outermost layer to innermost layer
+      let accWidth = 0;
+      const cumulative = state.offsetLayers.map(layer => {
+        accWidth += Math.max(4, layer.width);
+        return { color: layer.color, totalW: accWidth };
+      });
+      const outerLayersXml = [...cumulative].reverse().map(l =>
+        `<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="none" stroke="${l.color}" stroke-width="${l.totalW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>`
+      ).join('');
       body = `
         <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="none" stroke="${state.outlineColor}" stroke-width="${outerW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>
-          <text ${textAttrs} fill="${state.solidColor}" stroke="#ffffff" stroke-width="${innerW}" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">${safeText}</text>
+          ${outerLayersXml}
+          <text ${textAttrs} fill="${state.solidColor}">${safeText}</text>
         </g>
       `;
       break;
@@ -321,7 +341,7 @@ function renderStickerPreview() {
       body = `
         <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
           ${layers}
-          <text ${textAttrs} fill="${state.solidColor}" stroke="#ffffff" stroke-width="${Math.max(4, Math.round(offsetW * 0.35))}" stroke-linejoin="round" paint-order="stroke fill">${safeText}</text>
+          <text ${textAttrs} fill="${state.solidColor}" stroke="${state.offsetColor}" stroke-width="${Math.max(4, Math.round(offsetW * 0.35))}" stroke-linejoin="round" paint-order="stroke fill">${safeText}</text>
         </g>
       `;
       break;
@@ -336,7 +356,7 @@ function renderStickerPreview() {
       defs += `<linearGradient id="s05Grad" x1="${coords.x1}" y1="${coords.y1}" x2="${coords.x2}" y2="${coords.y2}">${stopsXml}</linearGradient>`;
       body = `
         <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text ${textAttrs} fill="url(#s05Grad)" stroke="#ffffff" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">${safeText}</text>
+          <text ${textAttrs} fill="url(#s05Grad)" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">${safeText}</text>
         </g>
       `;
       break;
@@ -352,7 +372,7 @@ function renderStickerPreview() {
       const innerBorder = Math.max(4, Math.round(offsetW * 0.22));
       body = `
         <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="none" stroke="#ffffff" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>
+          <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="none" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>
           <text ${textAttrs} fill="url(#s06Photo)" stroke="#1e293b" stroke-width="${innerBorder}" stroke-linejoin="round" paint-order="stroke fill">${safeText}</text>
         </g>
       `;
@@ -360,7 +380,7 @@ function renderStickerPreview() {
     }
 
     case 'S07': {
-      // Color Mix Per Huruf + Contour Putih Tebal
+      // Color Mix Per Huruf + Offset Contour
       let colorIdx = 0;
       const tspans = Array.from(rawText).map(ch => {
         if (ch.trim() === '') return `<tspan>${escapeXml(ch)}</tspan>`;
@@ -371,7 +391,7 @@ function renderStickerPreview() {
 
       body = `
         <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="#ffffff" stroke="#ffffff" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>
+          <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${safeFamily}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" letter-spacing="${spacing}" fill="${state.offsetColor}" stroke="${state.offsetColor}" stroke-width="${offsetW}" stroke-linejoin="round" stroke-linecap="round">${safeText}</text>
           <text ${textAttrs}>${tspans}</text>
         </g>
       `;
@@ -382,7 +402,7 @@ function renderStickerPreview() {
       // Adaptive Sticker Badge Pill — rects will be sized immediately via getBBox()!
       body = `
         <g id="stickerBoundsGroup" filter="url(#stickerDropShadow)">
-          <rect id="s08OuterPill" x="200" y="70" width="400" height="130" rx="65" fill="#ffffff" />
+          <rect id="s08OuterPill" x="200" y="70" width="400" height="130" rx="65" fill="${state.offsetColor}" />
           <rect id="s08InnerPill" x="210" y="80" width="380" height="110" rx="55" fill="${state.solidColor}" />
           <text ${textAttrs} fill="#ffffff">${safeText}</text>
         </g>
@@ -444,7 +464,9 @@ function measureAndAdaptSvg() {
 
     // Calculate true sticker aspect ratio (including stroke / pill)
     const gb = groupEl.getBBox();
-    const extraStroke = state.styleCode === 'S01' || state.styleCode === 'S08' ? 0 : state.offsetThickness;
+    let extraStroke = state.offsetThickness;
+    if (state.styleCode === 'S01' || state.styleCode === 'S08') extraStroke = 0;
+    else if (state.styleCode === 'S03') extraStroke = state.offsetLayers.reduce((s, l) => s + l.width, 0);
     const totalW = Math.max(10, gb.width + extraStroke);
     const totalH = Math.max(10, gb.height + extraStroke);
     state.aspectRatio = totalW / totalH;
@@ -705,26 +727,32 @@ function renderSelectedSizesList() {
 }
 
 function getColorSummaryText() {
+  const offsetTxt = state.styleCode !== 'S01' ? ` | Offset: ${state.offsetColorName} (${state.offsetColor.toUpperCase()})` : '';
   if (state.styleCode === 'S05') {
     const stopsTxt = [...state.gradientStops]
       .sort((a, b) => a.pos - b.pos)
       .map(s => `${s.color.toUpperCase()}(${s.pos}%)`)
       .join(' → ');
-    return `Gradasi ${state.gradientAngle}°: ${stopsTxt}`;
+    return `Gradasi ${state.gradientAngle}°: ${stopsTxt}${offsetTxt}`;
   }
   if (state.styleCode === 'S06') {
-    if (state.customPhotoDataUrl) return 'Foto Custom (Upload)';
-    const p = PHOTO_PRESETS.find(x => x.id === state.photoPresetId);
-    return `Gambar ${p ? p.name : 'Pemandangan'}`;
+    const base = state.customPhotoDataUrl
+      ? 'Foto Custom (Upload)'
+      : `Gambar ${(PHOTO_PRESETS.find(x => x.id === state.photoPresetId) || { name: 'Pemandangan' }).name}`;
+    return `${base}${offsetTxt}`;
   }
   if (state.styleCode === 'S07') {
     const chars = getNonSpaceChars(state.text || 'Nama');
-    return chars.map((ch, idx) => `${ch}:${(state.letterColors[idx] || '#ec4899').toUpperCase()}`).join(', ');
+    return chars.map((ch, idx) => `${ch}:${(state.letterColors[idx] || '#ec4899').toUpperCase()}`).join(', ') + offsetTxt;
   }
-  if (state.styleCode === 'S03' || state.styleCode === 'S04') {
-    return `${state.solidColorName} (${state.solidColor.toUpperCase()}) + ${state.outlineColorName} (${state.outlineColor.toUpperCase()})`;
+  if (state.styleCode === 'S03') {
+    const layersTxt = state.offsetLayers.map((l, i) => `L${i + 1}:${l.color.toUpperCase()}(${l.width}px)`).join(' → ');
+    return `${state.solidColorName} (${state.solidColor.toUpperCase()}) | ${state.offsetLayers.length} Layer Offset: ${layersTxt}`;
   }
-  return `${state.solidColorName} (${state.solidColor.toUpperCase()})`;
+  if (state.styleCode === 'S04') {
+    return `${state.solidColorName} (${state.solidColor.toUpperCase()}) + 3D ${state.outlineColorName} (${state.outlineColor.toUpperCase()})${offsetTxt}`;
+  }
+  return `${state.solidColorName} (${state.solidColor.toUpperCase()})${offsetTxt}`;
 }
 
 function renderPreviewMeta() {
@@ -767,7 +795,14 @@ function renderSpecTable() {
     `).join('')}</div>`;
   } else if (state.styleCode === 'S06') {
     colorHtml = escapeXml(getColorSummaryText());
-  } else if (state.styleCode === 'S03' || state.styleCode === 'S04') {
+  } else if (state.styleCode === 'S03') {
+    colorHtml = `
+      <div class="color-dots-inline">
+        <span class="mini-dot" style="background:${state.solidColor}"></span> ${escapeXml(state.solidColorName)}
+        ${state.offsetLayers.map((l, i) => `+ <span class="mini-dot" style="background:${l.color}" title="Layer ${i + 1}"></span> L${i + 1}`).join(' ')}
+      </div>
+    `;
+  } else if (state.styleCode === 'S04') {
     colorHtml = `
       <div class="color-dots-inline">
         <span class="mini-dot" style="background:${state.solidColor}"></span> ${escapeXml(state.solidColorName)}
@@ -786,11 +821,17 @@ function renderSpecTable() {
     ? (state.characterDesc.trim() || 'Ya (belum diisi deskripsi)')
     : 'Tidak ada tambahan karakter';
 
+  const offsetSpecVal = state.styleCode === 'S01'
+    ? 'Tanpa Offset'
+    : state.styleCode === 'S03'
+      ? `${state.offsetLayers.length} Layer (${state.offsetLayers.map(l => `${l.width}px`).join(' + ')})`
+      : `${state.offsetThickness}px (<span class="mini-dot" style="width:11px;height:11px;vertical-align:middle;background:${state.offsetColor}"></span> ${escapeXml(state.offsetColorName)})`;
+
   els.specTable.innerHTML = `
     <div class="spec-row"><span class="spec-key">Nama Sticker</span><span class="spec-val">${escapeXml((state.text || 'Nama Kamu').trim())}</span></div>
     <div class="spec-row"><span class="spec-key">Font</span><span class="spec-val">${font.code} — ${escapeXml(font.name)}</span></div>
     <div class="spec-row"><span class="spec-key">Style</span><span class="spec-val">${style.code} — ${escapeXml(style.name)}</span></div>
-    <div class="spec-row"><span class="spec-key">Kerapatan / Offset</span><span class="spec-val">Spasi ${state.letterSpacing}px • Offset ${state.styleCode === 'S01' ? 'Tanpa Offset' : state.offsetThickness + 'px'}</span></div>
+    <div class="spec-row"><span class="spec-key">Kerapatan / Offset</span><span class="spec-val">Spasi ${state.letterSpacing}px • Offset ${offsetSpecVal}</span></div>
     <div class="spec-row"><span class="spec-key">Warna</span><span class="spec-val">${colorHtml}</span></div>
     <div class="spec-row"><span class="spec-key">Ukuran Sticker</span><span class="spec-val">${sizesHtml}</span></div>
     <div class="spec-row"><span class="spec-key">Tambahan Karakter</span><span class="spec-val" style="${state.hasCharacter ? 'color:var(--primary-dark);' : 'color:var(--text-muted);'}">${escapeXml(charText)}</span></div>
@@ -801,17 +842,25 @@ function renderSpecTable() {
 function updateStyleControlVisibility() {
   const s = state.styleCode;
   els.solidColorGroup.classList.toggle('hidden', s === 'S05' || s === 'S06' || s === 'S07');
-  els.outlineColorGroup.classList.toggle('hidden', !(s === 'S03' || s === 'S04'));
+  els.offsetColorGroup.classList.toggle('hidden', s === 'S01' || s === 'S03');
+  els.multiOffsetGroup.classList.toggle('hidden', s !== 'S03');
+  els.outlineColorGroup.classList.toggle('hidden', s !== 'S04');
   els.gradientGroup.classList.toggle('hidden', s !== 'S05');
   els.photoGroup.classList.toggle('hidden', s !== 'S06');
   els.colorMixGroup.classList.toggle('hidden', s !== 'S07');
 
-  // Dim offset slider on S01 (polos tanpa offset)
-  els.offsetSlider.disabled = s === 'S01';
-  els.offsetSliderBox.style.opacity = s === 'S01' ? '0.5' : '1';
+  // Dim global offset slider on S01 (polos) and S03 (diatur per layer)
+  els.offsetSlider.disabled = s === 'S01' || s === 'S03';
+  els.offsetSliderBox.style.opacity = (s === 'S01' || s === 'S03') ? '0.5' : '1';
 
-  if (s === 'S03') els.outlineColorLabel.textContent = 'Warna Contour Luar (Lapis ke-2)';
-  else if (s === 'S04') els.outlineColorLabel.textContent = 'Warna Blok 3D Extrude';
+  if (s === 'S04') {
+    els.offsetColorLabel.textContent = 'Warna Garis Tepian Huruf';
+    els.outlineColorLabel.textContent = 'Warna Blok 3D Extrude';
+  } else if (s === 'S08') {
+    els.offsetColorLabel.textContent = 'Warna Garis Offset Luar Kapsul';
+  } else {
+    els.offsetColorLabel.textContent = 'Warna Garis Offset / Contour';
+  }
 }
 
 // Render Style Cards
@@ -857,6 +906,36 @@ function renderColorControls() {
     renderStickerPreview();
   });
 
+  // Offset / Contour colors (S02-S08)
+  const OFFSET_SWATCHES = [
+    { name: 'Putih Bersih', value: '#ffffff' },
+    { name: 'Hitam Pekat', value: '#0f172a' },
+    { name: 'Pink Fuchsia', value: '#ec4899' },
+    { name: 'Kuning Cerah', value: '#facc15' },
+    { name: 'Biru Langit', value: '#38bdf8' },
+    { name: 'Ungu Violet', value: '#7c3aed' },
+    { name: 'Hijau Emerald', value: '#10b981' },
+    { name: 'Merah Cerah', value: '#ef4444' }
+  ];
+  els.offsetColorSwatches.innerHTML = OFFSET_SWATCHES.map(c => `
+    <button type="button" class="swatch ${state.offsetColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
+      style="background:${c.value}" title="${c.name}" data-color="${c.value}" data-name="${c.name}"></button>
+  `).join('') + `<input type="color" id="customOffsetPicker" class="color-picker-native" value="${state.offsetColor}" title="Pilih warna garis offset custom" />`;
+
+  els.offsetColorSwatches.querySelectorAll('.swatch').forEach(b => {
+    b.addEventListener('click', () => {
+      state.offsetColor = b.dataset.color;
+      state.offsetColorName = b.dataset.name;
+      renderColorControls();
+      renderStickerPreview();
+    });
+  });
+  document.getElementById('customOffsetPicker').addEventListener('input', e => {
+    state.offsetColor = e.target.value;
+    state.offsetColorName = `Custom (${e.target.value.toUpperCase()})`;
+    renderStickerPreview();
+  });
+
   // Outline / 3D colors
   els.outlineColorSwatches.innerHTML = OUTLINE_COLORS.map(c => `
     <button type="button" class="swatch ${state.outlineColor.toLowerCase() === c.value.toLowerCase() ? 'active' : ''}"
@@ -876,6 +955,9 @@ function renderColorControls() {
     state.outlineColorName = `Custom`;
     renderStickerPreview();
   });
+
+  // S03 Multi-Layer Offset Builder
+  renderOffsetLayersControls();
 
   // S05 Gradient Presets + Custom Stop Editor
   renderGradientControls();
@@ -899,6 +981,46 @@ function renderColorControls() {
 
   // S07 Color Mix Per Huruf
   renderColorMixControls();
+}
+
+function renderOffsetLayersControls() {
+  els.offsetLayersList.innerHTML = state.offsetLayers.map((layer, idx) => `
+    <div class="offset-layer-row">
+      <span class="offset-layer-tag">Layer ${idx + 1}</span>
+      <input type="color" class="color-picker-native" data-layer-color="${idx}" value="${layer.color}" title="Warna Layer ${idx + 1}" />
+      <input type="range" class="range-slider" data-layer-width="${idx}" min="4" max="32" step="1" value="${layer.width}" />
+      <span class="grad-stop-pct" id="layerWidth_${idx}">${layer.width}px</span>
+      <button type="button" class="icon-btn" data-layer-del="${idx}" style="padding:4px 7px;${state.offsetLayers.length <= 2 ? 'opacity:0.35;' : ''}" ${state.offsetLayers.length <= 2 ? 'disabled' : ''} title="Hapus layer">✕</button>
+    </div>
+  `).join('');
+
+  els.offsetLayersList.querySelectorAll('[data-layer-color]').forEach(inp => {
+    inp.addEventListener('input', e => {
+      const i = parseInt(inp.dataset.layerColor, 10);
+      state.offsetLayers[i].color = e.target.value;
+      renderStickerPreview();
+    });
+  });
+
+  els.offsetLayersList.querySelectorAll('[data-layer-width]').forEach(inp => {
+    inp.addEventListener('input', e => {
+      const i = parseInt(inp.dataset.layerWidth, 10);
+      state.offsetLayers[i].width = parseInt(e.target.value, 10);
+      const lbl = document.getElementById(`layerWidth_${i}`);
+      if (lbl) lbl.textContent = `${state.offsetLayers[i].width}px`;
+      renderStickerPreview();
+    });
+  });
+
+  els.offsetLayersList.querySelectorAll('[data-layer-del]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (state.offsetLayers.length <= 2) return;
+      const i = parseInt(btn.dataset.layerDel, 10);
+      state.offsetLayers.splice(i, 1);
+      renderOffsetLayersControls();
+      renderStickerPreview();
+    });
+  });
 }
 
 function renderGradientControls() {
@@ -1256,7 +1378,12 @@ async function exportSpecSheetPng() {
 
     drawRow('NAMA STICKER', (state.text || 'Nama Kamu').trim());
     drawRow('FONT KATALOG', `${font.code} — ${font.name}   (Kerapatan Huruf: ${state.letterSpacing} px)`);
-    drawRow('STYLE HURUF', `${style.code} — ${style.name}   (Tebal Offset: ${state.styleCode === 'S01' ? 'Tanpa Offset' : state.offsetThickness + ' px'})`);
+    const styleOffsetSummary = state.styleCode === 'S01'
+      ? 'Tanpa Offset'
+      : state.styleCode === 'S03'
+        ? `${state.offsetLayers.length} Layer (${state.offsetLayers.map((l, i) => `L${i + 1}:${l.width}px`).join(' + ')})`
+        : `${state.offsetThickness}px • ${state.offsetColorName} ${state.offsetColor.toUpperCase()}`;
+    drawRow('STYLE HURUF', `${style.code} — ${style.name}   (Offset: ${styleOffsetSummary})`);
 
     // Row 4: Warna yang digunakan (with visual swatches!)
     drawRow('WARNA DIGUNAKAN', '', (x, y) => {
@@ -1293,6 +1420,22 @@ async function exportSpecSheetPng() {
         ctx.fillStyle = '#0f172a';
         ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
         ctx.fillText(getColorSummaryText(), x, y);
+      } else if (state.styleCode === 'S03') {
+        let cxPos = x;
+        // Main letter color + each offset layer dot
+        const chips = [{ col: state.solidColor, lbl: 'Huruf' }, ...state.offsetLayers.map((l, i) => ({ col: l.color, lbl: `L${i + 1}(${l.color.toUpperCase()})` }))];
+        chips.forEach(ch => {
+          ctx.fillStyle = ch.col;
+          ctx.beginPath();
+          ctx.arc(cxPos + 10, y - 8, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#94a3b8';
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText(ch.lbl, cxPos + 25, y - 2);
+          cxPos += ctx.measureText(ch.lbl).width + 42;
+        });
       } else {
         ctx.fillStyle = state.solidColor;
         ctx.beginPath();
@@ -1303,8 +1446,8 @@ async function exportSpecSheetPng() {
         ctx.fillStyle = '#0f172a';
         ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
         let label = `${state.solidColorName} (${state.solidColor.toUpperCase()})`;
-        if (state.styleCode === 'S03' || state.styleCode === 'S04') {
-          label += `  +  ${state.outlineColorName} (${state.outlineColor.toUpperCase()})`;
+        if (state.styleCode === 'S04') {
+          label += `  +  3D ${state.outlineColorName} (${state.outlineColor.toUpperCase()})`;
         }
         ctx.fillText(label, x + 34, y);
       }
@@ -1493,6 +1636,19 @@ function bindEvents() {
       dot.classList.add('active');
       els.previewStage.className = `preview-stage ${dot.dataset.bg}`;
     });
+  });
+
+  // S03 Add Offset Layer button
+  els.addOffsetLayerBtn.addEventListener('click', () => {
+    if (state.offsetLayers.length >= 6) {
+      showToast('Maksimal 6 layer offset ya!');
+      return;
+    }
+    const palette = ['#facc15', '#ec4899', '#38bdf8', '#10b981', '#0f172a', '#ffffff'];
+    const nextCol = palette[state.offsetLayers.length % palette.length];
+    state.offsetLayers.push({ color: nextCol, width: 12 });
+    renderOffsetLayersControls();
+    renderStickerPreview();
   });
 
   // S05 Custom Gradient controls

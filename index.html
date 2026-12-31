@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MAKORA — Sticker UV Custom Studio</title>
-  <link rel="icon" type="image/png" href="assets/makora-icon.png?v=3" />
+  <link rel="icon" type="image/png" href="assets/makora-icon.png?v=5" />
 
   <!-- UI & Catalog Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Alex+Brush&family=Allura&family=Anton&family=Archivo+Black&family=Arvo:wght@700&family=Berkshire+Swash&family=Black+Ops+One&family=Bodoni+Moda:wght@700&family=Bree+Serif&family=Bungee&family=Bungee+Shade&family=Caveat+Brush&family=Chakra+Petch:wght@700&family=Chewy&family=Cinzel+Decorative:wght@700&family=Cinzel:wght@700;800&family=Coiny&family=Comic+Neue:wght@700&family=Courgette&family=Creepster&family=Dancing+Script:wght@600&family=Dosis:wght@700&family=Fredoka:wght@600;700&family=Graduate&family=Great+Vibes&family=Homemade+Apple&family=Indie+Flower&family=Italianno&family=JetBrains+Mono:wght@700&family=Kalam:wght@700&family=Kaushan+Script&family=Lilita+One&family=Limelight&family=Lobster&family=Luckiest+Guy&family=Modak&family=Montserrat:wght@800&family=Mystery+Quest&family=Nunito:wght@800&family=Open+Sans:wght@700&family=Orbitron:wght@800&family=Outfit:wght@800&family=Pacifico&family=Parisienne&family=Patrick+Hand&family=Playfair+Display:wght@700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Questrial&family=Racing+Sans+One&family=Righteous&family=Russo+One&family=Rye&family=Sacramento&family=Satisfy&family=Shadows+Into+Light&family=Sniglet:wght@800&family=Teko:wght@700&family=Titan+One&family=Uncial+Antiqua&family=UnifrakturMaguntia&family=Yellowtail&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -132,9 +132,26 @@
             <div class="swatch-row" id="solidColorSwatches"></div>
           </div>
 
-          <!-- Secondary / Outline / Shadow Color Control -->
+          <!-- Offset / Contour Color Control (S02-S08) -->
+          <div id="offsetColorGroup">
+            <label class="field-label" id="offsetColorLabel">Warna Garis Offset / Contour</label>
+            <div class="swatch-row" id="offsetColorSwatches"></div>
+          </div>
+
+          <!-- Multi-Layer Offset Builder (S03 Double/Multi Offset) -->
+          <div id="multiOffsetGroup" class="hidden">
+            <div class="grad-builder" style="margin-top:0;">
+              <div class="section-header" style="margin-bottom:8px;">
+                <span style="font-size:0.82rem;font-weight:800;">📚 Layer Offset Contour (S03 — Bisa Tambah Layer!)</span>
+                <button type="button" class="btn btn-outline btn-sm" id="addOffsetLayerBtn">➕ Tambah Layer Offset</button>
+              </div>
+              <div class="grad-stops-list" id="offsetLayersList"></div>
+            </div>
+          </div>
+
+          <!-- Secondary / Outline / Shadow Color Control (S04 3D) -->
           <div id="outlineColorGroup" class="hidden">
-            <label class="field-label" id="outlineColorLabel">Warna Contour Luar / Bayangan</label>
+            <label class="field-label" id="outlineColorLabel">Warna Blok 3D Extrude</label>
             <div class="swatch-row" id="outlineColorSwatches"></div>
           </div>
 
@@ -324,7 +341,7 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="catalog.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="catalog.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
