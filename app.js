@@ -74,7 +74,7 @@ const state = {
   heightPresetId: 'h-20',
   heightCm: 2.0,
   selectedSizes: [
-    { id: 'sz_init_1', presetId: 'h-20', heightCm: 2.0, desc: 'Untuk Tumbler, Botol & Laptop', targetQty: null }
+    { id: 'sz_init_1', presetId: 'h-20', heightCm: 2.0, desc: 'Untuk Tumbler, Botol & Laptop', targetQty: null, isAutoPrimary: true }
   ],
   aspectRatio: 3.4, // dihitung otomatis dari bounding box SVG
   // UI State
@@ -1105,6 +1105,18 @@ function updateDimensionReadout() {
   renderSelectedSizesList();
 }
 
+function syncAutoPrimarySize() {
+  const hCm = Math.max(0.2, parseFloat(state.heightCm) || 2.0);
+  const hPreset = getHeightPresetById(state.heightPresetId);
+  const desc = state.heightPresetId === 'custom' ? 'Custom Height' : hPreset.desc;
+
+  if (state.selectedSizes.length === 1 && state.selectedSizes[0].isAutoPrimary) {
+    state.selectedSizes[0].presetId = state.heightPresetId;
+    state.selectedSizes[0].heightCm = hCm;
+    state.selectedSizes[0].desc = desc;
+  }
+}
+
 function addSelectedSize() {
   const hCm = Math.max(0.2, parseFloat(state.heightCm) || 2.0);
   const hPreset = getHeightPresetById(state.heightPresetId);
@@ -1112,16 +1124,24 @@ function addSelectedSize() {
 
   const existing = state.selectedSizes.find(s => Math.abs(s.heightCm - hCm) < 0.01);
   if (existing) {
+    if (existing.isAutoPrimary) {
+      existing.isAutoPrimary = false;
+      showToast(`Ukuran tinggi ${hCm.toFixed(1)} cm dikunci! Pilih ukuran lain untuk menambah variasi.`);
+      renderSelectedSizesList();
+      return;
+    }
     showToast(`Ukuran tinggi ${hCm.toFixed(1)} cm sudah ada di lembaran!`);
     return;
   }
 
+  state.selectedSizes.forEach(s => { s.isAutoPrimary = false; });
   state.selectedSizes.push({
     id: 'sz_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
     presetId: state.heightPresetId,
     heightCm: hCm,
     desc,
-    targetQty: null
+    targetQty: null,
+    isAutoPrimary: false
   });
   showToast(`Ukuran tinggi ${hCm.toFixed(1)} cm ditambahkan ke lembaran!`);
 
@@ -1177,6 +1197,7 @@ function renderSelectedSizesList() {
       if (!target) return;
       const val = parseInt(e.target.value, 10);
       target.targetQty = (!isNaN(val) && val > 0) ? val : null;
+      if (target.targetQty !== null) target.isAutoPrimary = false;
       const ld = calculateSheetLayout();
       renderSheetSimulator(ld);
       // Update ALL rows' badges without rebuilding inputs (keeps cursor focus smooth!)
@@ -1743,6 +1764,7 @@ function renderHeightPresets() {
       } else {
         state.heightCm = Math.max(0.2, parseFloat(els.customHeightInput.value) || 2.5);
       }
+      syncAutoPrimarySize();
       renderHeightPresets();
       updateDimensionReadout();
       renderPreviewMeta();
@@ -1840,11 +1862,159 @@ function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
   return curY + lineHeight;
 }
 
-// Render SVG to Image object
-function loadStickerSvgAsImage() {
+// Cache Google Fonts CSS & base64 font data URLs so SVG->PNG export renders exact web fonts
+let _googleFontsCssCache = null;
+const _fontDataUrlCache = new Map();
+
+function extractFontFamilyNames(familyStr) {
+  return String(familyStr || '')
+    .split(',')
+    .map(s => s.trim().replace(/^['"]|['"]$/g, ''))
+    .filter(s => s && !['serif', 'sans-serif', 'cursive', 'monospace', 'fantasy', 'system-ui'].includes(s.toLowerCase()));
+}
+
+async function getGoogleFontsCssText() {
+  if (_googleFontsCssCache !== null) return _googleFontsCssCache;
+  const linkEl = document.querySelector('link[href*="fonts.googleapis.com/css"]');
+  if (!linkEl || !linkEl.href) {
+    _googleFontsCssCache = '';
+    return '';
+  }
+  try {
+    const res = await fetch(linkEl.href);
+    if (!res.ok) throw new Error('Failed to fetch Google Fonts CSS');
+    _googleFontsCssCache = await res.text();
+    return _googleFontsCssCache;
+  } catch (err) {
+    console.warn('Google Fonts CSS fetch failed:', err);
+    _googleFontsCssCache = '';
+    return '';
+  }
+}
+
+async function fetchFontAsDataUrl(url) {
+  if (_fontDataUrlCache.has(url)) return _fontDataUrlCache.get(url);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Font fetch failed: ${url}`);
+  const blob = await res.blob();
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+  _fontDataUrlCache.set(url, dataUrl);
+  return dataUrl;
+}
+
+async function buildEmbeddedFontCssForActiveLines() {
+  const lines = getTextLines(state.text);
+  const neededFamilies = new Set();
+  lines.forEach((_, idx) => {
+    const cfg = getLineConfig(idx);
+    const font = getFontByCode(cfg.fontCode);
+    extractFontFamilyNames(font.family).forEach(name => neededFamilies.add(name.toLowerCase()));
+  });
+
+  if (!neededFamilies.size) return '';
+  const cssText = await getGoogleFontsCssText();
+  if (!cssText) return '';
+
+  const blocks = cssText.match(/@font-face\s*\{[^}]+\}/g) || [];
+  const matchingBlocks = blocks.filter(block => {
+    const m = block.match(/font-family:\s*['"]?([^;'"]+)['"]?/i);
+    if (!m) return false;
+    return neededFamilies.has(m[1].trim().toLowerCase());
+  });
+
+  if (!matchingBlocks.length) return '';
+
+  const embeddedBlocks = await Promise.all(
+    matchingBlocks.map(async block => {
+      const urlMatches = [...block.matchAll(/url\((['"]?)(https?:\/\/[^)'"]+)\1\)/g)];
+      let out = block;
+      for (const m of urlMatches) {
+        const fullMatch = m[0];
+        const fontUrl = m[2];
+        try {
+          const dataUrl = await fetchFontAsDataUrl(fontUrl);
+          out = out.replace(fullMatch, `url("${dataUrl}")`);
+        } catch (e) {
+          console.warn('Could not inline font URL:', fontUrl, e);
+        }
+      }
+      return out;
+    })
+  );
+
+  return embeddedBlocks.join('\n');
+}
+
+function rasterizeDataImageToPng(dataUrl, width = 800, height = 260) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
+// Render SVG to Image object with embedded Google Fonts & rasterized nested SVG images
+async function loadStickerSvgAsImage() {
+  if (document.fonts && document.fonts.ready) {
+    try { await document.fonts.ready; } catch (_) {}
+  }
+
+  const svgClone = els.stickerSvg.cloneNode(true);
+  svgClone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  svgClone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  svgClone.setAttribute('width', '800');
+  svgClone.setAttribute('height', '260');
+  svgClone.setAttribute('viewBox', '0 0 800 260');
+
+  // Inline Google Fonts @font-face rules as base64 data URLs so browsers render exact fonts in <img>
+  const embeddedFontCss = await buildEmbeddedFontCssForActiveLines();
+  if (embeddedFontCss) {
+    let defsEl = svgClone.querySelector('defs');
+    if (!defsEl) {
+      defsEl = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      svgClone.insertBefore(defsEl, svgClone.firstChild);
+    }
+    const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    styleEl.setAttribute('type', 'text/css');
+    styleEl.textContent = embeddedFontCss;
+    defsEl.insertBefore(styleEl, defsEl.firstChild);
+  }
+
+  // Convert nested data:image/svg+xml <image> (S06 presets) to PNG data URLs for reliable canvas export
+  const imageEls = Array.from(svgClone.querySelectorAll('image'));
+  await Promise.all(
+    imageEls.map(async imgEl => {
+      const href = imgEl.getAttribute('href') || imgEl.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      if (!href) return;
+      let finalHref = href;
+      if (href.startsWith('data:image/svg+xml')) {
+        try {
+          finalHref = await rasterizeDataImageToPng(href, 800, 260);
+        } catch (e) {
+          console.warn('Could not rasterize nested SVG image:', e);
+        }
+      }
+      imgEl.setAttribute('href', finalHref);
+      imgEl.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', finalHref);
+    })
+  );
+
   return new Promise((resolve, reject) => {
     const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(els.stickerSvg);
+    const svgStr = serializer.serializeToString(svgClone);
     const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(svgBlob);
     const img = new Image();
@@ -1860,9 +2030,72 @@ function loadStickerSvgAsImage() {
   });
 }
 
+// Helper: measure wrapped text lines count on Canvas
+function measureWrappedCanvasLines(ctx, text, maxWidth) {
+  const words = String(text).split(/\s+/);
+  let line = '';
+  let count = 0;
+  for (let i = 0; i < words.length; i++) {
+    const testLine = line ? line + ' ' + words[i] : words[i];
+    if (ctx.measureText(testLine).width > maxWidth && line) {
+      count++;
+      line = words[i];
+    } else {
+      line = testLine;
+    }
+  }
+  if (line) count++;
+  return Math.max(1, count);
+}
+
+// Helper: draw Preview Stage background matching customer's selected previewBg
+function drawPreviewStageBackground(ctx, x, y, w, h, r, bgMode) {
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, r);
+  ctx.clip();
+
+  if (bgMode === 'bg-light') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x, y, w, h);
+  } else if (bgMode === 'bg-pastel') {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, '#fdf2f8');
+    g.addColorStop(1, '#eff6ff');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+  } else if (bgMode === 'bg-checker') {
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#cbd5e1';
+    const tile = 24;
+    for (let cy = y; cy < y + h; cy += tile) {
+      for (let cx = x; cx < x + w; cx += tile) {
+        if ((Math.floor((cx - x) / tile) + Math.floor((cy - y) / tile)) % 2 === 0) {
+          ctx.fillRect(cx, cy, tile, tile);
+        }
+      }
+    }
+  } else {
+    const stageGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+    stageGrad.addColorStop(0, '#1e293b');
+    stageGrad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = stageGrad;
+    ctx.fillRect(x, y, w, h);
+  }
+
+  ctx.restore();
+  if (bgMode && bgMode !== 'bg-dark') {
+    roundRectPath(ctx, x, y, w, h, r);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.stroke();
+  }
+}
+
 // Export 1: Full Spec Sheet Image (Gambar + Font + Style + Warna + Estimasi Lembar 19x15cm + Keterangan Karakter)
 async function exportSpecSheetPng() {
   try {
+    showToast('Menyiapkan gambar spesifikasi PNG...');
     const stickerImg = await loadStickerSvgAsImage();
     const textLines = getTextLines(state.text);
     const isMulti = textLines.length > 1;
@@ -1871,11 +2104,85 @@ async function exportSpecSheetPng() {
     const style0 = getStyleByCode(cfg0.styleCode);
     const layoutData = calculateSheetLayout();
     const sizes = layoutData.perSizeResults;
-    const extraSizeHeight = Math.max(0, sizes.length) * 34;
-    const extraLinesHeight = isMulti ? textLines.length * 64 : 0;
 
     const W = 1400;
-    const H = 1120 + extraSizeHeight + extraLinesHeight;
+    const boxX = 54, boxY = 568, boxW = W - 108;
+    const leftX = boxX + 42;
+    const valX = boxX + 350;
+    const maxValW = boxW - 390;
+    const rowGap = 66;
+
+    // Pre-measure dynamic row heights using a scratch canvas context
+    const measureCtx = document.createElement('canvas').getContext('2d');
+    const charText = state.hasCharacter
+      ? `YA — ${state.characterDesc.trim() || '(Belum diisi deskripsi karakter)'}`
+      : 'Tidak ada tambahan karakter';
+
+    let colorRowH = rowGap;
+    let multiLineDetailsH = 0;
+    const multiLineMetrics = [];
+
+    if (!isMulti) {
+      if (cfg0.styleCode === 'S05') {
+        const sorted = [...cfg0.gradientStops].sort((a, b) => a.pos - b.pos);
+        const txt = `Arah ${cfg0.gradientAngle}° • ` + sorted.map(s => `${s.color.toUpperCase()}(${s.pos}%)`).join(' → ');
+        measureCtx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
+        const linesCount = measureWrappedCanvasLines(measureCtx, txt, maxValW - 236);
+        colorRowH = Math.max(rowGap, linesCount * 26 + 38);
+      } else if (cfg0.styleCode === 'S07') {
+        const chars = getNonSpaceChars(textLines[0] || 'Nama');
+        const perRow = Math.max(1, Math.floor(maxValW / 72));
+        const chipRows = Math.ceil(chars.length / perRow);
+        colorRowH = Math.max(rowGap, chipRows * 36 + 30);
+      } else if (cfg0.styleCode === 'S03') {
+        measureCtx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
+        const chips = [
+          { col: cfg0.solidColor, lbl: `Huruf (${cfg0.solidColor.toUpperCase()})` },
+          ...cfg0.offsetLayers.map((l, i) => ({ col: l.color, lbl: `L${i + 1} ${l.color.toUpperCase()} (${l.width}px)` }))
+        ];
+        let cxPos = 0, chipRows = 1;
+        chips.forEach(ch => {
+          const w = measureCtx.measureText(ch.lbl).width + 46;
+          if (cxPos > 0 && cxPos + w > maxValW) {
+            chipRows++;
+            cxPos = w;
+          } else {
+            cxPos += w;
+          }
+        });
+        colorRowH = Math.max(rowGap, chipRows * 34 + 32);
+      }
+    } else {
+      textLines.forEach((line, idx) => {
+        const c = getLineConfig(idx);
+        const f = getFontByCode(c.fontCode);
+        const st = getStyleByCode(c.styleCode);
+        const scPct = Math.round((c.scale || 1) * 100);
+        const headTxt = `Baris ${idx + 1}: "${line}" (${scPct}%) — ${f.code} ${f.name} • ${st.code} ${st.name} • Spasi ${c.letterSpacing}px`;
+        const colTxt = `Warna: ${getColorSummaryTextForConfig(c, line)}`;
+        measureCtx.font = '800 20px "Plus Jakarta Sans", system-ui, sans-serif';
+        const headLines = measureWrappedCanvasLines(measureCtx, headTxt, maxValW);
+        measureCtx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+        const colLines = measureWrappedCanvasLines(measureCtx, colTxt, maxValW);
+        const blockH = headLines * 26 + colLines * 22 + 16;
+        multiLineMetrics.push({ headTxt, colTxt, headLines, colLines, blockH });
+        multiLineDetailsH += blockH;
+      });
+      multiLineDetailsH = Math.max(rowGap, multiLineDetailsH + 24);
+    }
+
+    const sizeRowH = Math.max(rowGap, sizes.length * 34 + 56);
+    measureCtx.font = '800 23px "Plus Jakarta Sans", system-ui, sans-serif';
+    const charLinesCount = measureWrappedCanvasLines(measureCtx, charText, maxValW);
+    const charRowH = Math.max(54, charLinesCount * 30 + 28);
+
+    const contentH = !isMulti
+      ? (rowGap * 3) + colorRowH + sizeRowH + charRowH
+      : rowGap + multiLineDetailsH + sizeRowH + charRowH;
+
+    const boxH = 58 + contentH + 20;
+    const H = boxY + boxH + 46;
+
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -1906,14 +2213,9 @@ async function exportSpecSheetPng() {
     ctx.fillText(nowStr, W - 54, 72);
     ctx.textAlign = 'left';
 
-    // Preview Stage Card
+    // Preview Stage Card (respects customer's selected preview background!)
     const stageX = 54, stageY = 148, stageW = W - 108, stageH = 390;
-    roundRectPath(ctx, stageX, stageY, stageW, stageH, 26);
-    const stageGrad = ctx.createLinearGradient(stageX, stageY, stageX + stageW, stageY + stageH);
-    stageGrad.addColorStop(0, '#1e293b');
-    stageGrad.addColorStop(1, '#0f172a');
-    ctx.fillStyle = stageGrad;
-    ctx.fill();
+    drawPreviewStageBackground(ctx, stageX, stageY, stageW, stageH, 26, state.previewBg);
 
     // Draw Sticker Image centered inside stage
     const drawW = 1140;
@@ -1921,7 +2223,6 @@ async function exportSpecSheetPng() {
     ctx.drawImage(stickerImg, stageX + (stageW - drawW) / 2, stageY + (stageH - drawH) / 2, drawW, drawH);
 
     // Spec Details Container
-    const boxX = 54, boxY = 568, boxW = W - 108, boxH = 500 + extraSizeHeight + extraLinesHeight;
     roundRectPath(ctx, boxX, boxY, boxW, boxH, 26);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
@@ -1930,11 +2231,7 @@ async function exportSpecSheetPng() {
     ctx.stroke();
 
     // Spec Rows
-    const leftX = boxX + 42;
-    const valX = boxX + 350;
-    const maxValW = boxW - 390;
     let curY = boxY + 58;
-    const rowGap = 66;
 
     const drawRow = (label, value, extraDrawer, customHeight) => {
       ctx.fillStyle = '#64748b';
@@ -1954,8 +2251,8 @@ async function exportSpecSheetPng() {
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(leftX, curY + stepH - 44);
-      ctx.lineTo(boxX + boxW - 42, curY + stepH - 44);
+      ctx.moveTo(leftX, curY + stepH - 36);
+      ctx.lineTo(boxX + boxW - 42, curY + stepH - 36);
       ctx.stroke();
 
       curY += stepH;
@@ -1971,7 +2268,7 @@ async function exportSpecSheetPng() {
           : `${cfg0.offsetThickness}px • ${cfg0.offsetColorName} ${cfg0.offsetColor.toUpperCase()}`;
       drawRow('STYLE HURUF', `${style0.code} — ${style0.name}   (Offset: ${styleOffsetSummary})`);
 
-      // Row 4: Warna yang digunakan (with visual swatches!)
+      // Row 4: Warna yang digunakan (with visual swatches & wrapping!)
       drawRow('WARNA DIGUNAKAN', '', (x, y) => {
         if (cfg0.styleCode === 'S05') {
           const sorted = [...cfg0.gradientStops].sort((a, b) => a.pos - b.pos);
@@ -1985,22 +2282,28 @@ async function exportSpecSheetPng() {
           ctx.fillStyle = '#0f172a';
           ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
           const txt = `Arah ${cfg0.gradientAngle}° • ` + sorted.map(s => `${s.color.toUpperCase()}(${s.pos}%)`).join(' → ');
-          wrapCanvasText(ctx, txt, x + 236, y - 2, maxValW - 236, 24);
+          wrapCanvasText(ctx, txt, x + 236, y - 2, maxValW - 236, 26);
         } else if (cfg0.styleCode === 'S07') {
           const chars = getNonSpaceChars(textLines[0] || 'Nama');
+          const chipStep = 72;
           let cxPos = x;
-          chars.slice(0, 12).forEach((ch, idx) => {
+          let cyPos = y;
+          chars.forEach((ch, idx) => {
+            if (cxPos + chipStep > x + maxValW) {
+              cxPos = x;
+              cyPos += 36;
+            }
             const col = cfg0.letterColors[idx] || '#ec4899';
             ctx.fillStyle = col;
             ctx.beginPath();
-            ctx.arc(cxPos + 10, y - 8, 10, 0, Math.PI * 2);
+            ctx.arc(cxPos + 10, cyPos - 8, 10, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#cbd5e1';
             ctx.stroke();
             ctx.fillStyle = '#0f172a';
             ctx.font = '800 19px "Plus Jakarta Sans", system-ui, sans-serif';
-            ctx.fillText(ch, cxPos + 26, y - 1);
-            cxPos += 62;
+            ctx.fillText(ch, cxPos + 26, cyPos - 1);
+            cxPos += chipStep;
           });
         } else if (cfg0.styleCode === 'S06') {
           ctx.fillStyle = '#0f172a';
@@ -2008,18 +2311,27 @@ async function exportSpecSheetPng() {
           ctx.fillText(getColorSummaryTextForConfig(cfg0, textLines[0]), x, y);
         } else if (cfg0.styleCode === 'S03') {
           let cxPos = x;
-          const chips = [{ col: cfg0.solidColor, lbl: 'Huruf' }, ...cfg0.offsetLayers.map((l, i) => ({ col: l.color, lbl: `L${i + 1}(${l.color.toUpperCase()})` }))];
+          let cyPos = y;
+          const chips = [
+            { col: cfg0.solidColor, lbl: `Huruf (${cfg0.solidColor.toUpperCase()})` },
+            ...cfg0.offsetLayers.map((l, i) => ({ col: l.color, lbl: `L${i + 1} ${l.color.toUpperCase()} (${l.width}px)` }))
+          ];
+          ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
           chips.forEach(ch => {
+            const chipW = ctx.measureText(ch.lbl).width + 46;
+            if (cxPos > x && cxPos + chipW > x + maxValW) {
+              cxPos = x;
+              cyPos += 34;
+            }
             ctx.fillStyle = ch.col;
             ctx.beginPath();
-            ctx.arc(cxPos + 10, y - 8, 10, 0, Math.PI * 2);
+            ctx.arc(cxPos + 10, cyPos - 8, 10, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#94a3b8';
             ctx.stroke();
             ctx.fillStyle = '#0f172a';
-            ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
-            ctx.fillText(ch.lbl, cxPos + 25, y - 2);
-            cxPos += ctx.measureText(ch.lbl).width + 42;
+            ctx.fillText(ch.lbl, cxPos + 25, cyPos - 2);
+            cxPos += chipW;
           });
         } else {
           ctx.fillStyle = cfg0.solidColor;
@@ -2036,43 +2348,37 @@ async function exportSpecSheetPng() {
           }
           ctx.fillText(label, x + 34, y);
         }
-      });
+      }, colorRowH);
     } else {
       drawRow(
         'LAYOUT TEKS',
         `${textLines.length} Baris  •  Rata ${getTextAlignLabel(state.textAlign)}  •  Jarak Antar Baris ${state.lineHeight.toFixed(2)}x`
       );
-      const perLineRowH = Math.max(rowGap, textLines.length * 64 + 28);
       drawRow('DETAIL PER BARIS', '', (x, y) => {
-        textLines.forEach((line, idx) => {
-          const c = getLineConfig(idx);
-          const f = getFontByCode(c.fontCode);
-          const st = getStyleByCode(c.styleCode);
-          const scPct = Math.round((c.scale || 1) * 100);
-          const lineY = y + idx * 64;
+        let lineY = y;
+        multiLineMetrics.forEach(m => {
           ctx.fillStyle = '#0f172a';
-          ctx.font = '800 21px "Plus Jakarta Sans", system-ui, sans-serif';
-          ctx.fillText(
-            `Baris ${idx + 1}: "${line}"  (${scPct}%)  —  ${f.code} ${f.name}  •  ${st.code} ${st.name}  •  Spasi ${c.letterSpacing}px`,
-            x,
-            lineY
-          );
+          ctx.font = '800 20px "Plus Jakarta Sans", system-ui, sans-serif';
+          lineY = wrapCanvasText(ctx, m.headTxt, x, lineY, maxValW, 26);
           ctx.fillStyle = '#475569';
           ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
-          ctx.fillText(`Warna: ${getColorSummaryTextForConfig(c, line)}`.slice(0, 96), x, lineY + 26);
+          lineY = wrapCanvasText(ctx, m.colTxt, x, lineY, maxValW, 22);
+          lineY += 16;
         });
-      }, perLineRowH);
+      }, multiLineDetailsH);
     }
 
-    // Row 5: Ukuran Sticker (1 Lembar 19x15 cm + Estimasi Pcs)
-    const sizeRowH = rowGap + extraSizeHeight;
+    // Row 5: Ukuran Sticker (1 Lembar 19x15 cm + Estimasi/Target Pcs)
     drawRow('UKURAN (19×15 CM)', '', (x, y) => {
       sizes.forEach((res, idx) => {
         const d = res.dims;
+        const qtyTxt = res.targetQty !== null
+          ? (res.overflow ? `${res.count}/${res.targetQty} pcs (penuh)` : `${res.count} pcs`)
+          : `±${res.count} pcs (Auto)`;
         ctx.fillStyle = '#0f172a';
         ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
         ctx.fillText(
-          `${idx + 1}. Tinggi ${d.heightCm.toFixed(1)} cm × Panjang ±${d.widthCm.toFixed(1)} cm (${d.heightMm}×${d.widthMm} mm)  →  ±${res.count} pcs  [${res.size.desc}]`,
+          `${idx + 1}. Tinggi ${d.heightCm.toFixed(1)} cm × Panjang ±${d.widthCm.toFixed(1)} cm (${d.heightMm}×${d.widthMm} mm)  →  ${qtyTxt}  [${res.size.desc}]`,
           x,
           y + idx * 34
         );
@@ -2082,7 +2388,7 @@ async function exportSpecSheetPng() {
       ctx.fillText(
         `Total Estimasi 1 Lembar (19 × 15 cm): ±${layoutData.totalPcs} pcs`,
         x,
-        y + sizes.length * 34
+        y + sizes.length * 34 + 4
       );
     }, sizeRowH);
 
@@ -2091,9 +2397,6 @@ async function exportSpecSheetPng() {
     ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText('TAMBAHAN KARAKTER', leftX, curY);
 
-    const charText = state.hasCharacter
-      ? `YA — ${state.characterDesc.trim() || '(Belum diisi deskripsi karakter)'}`
-      : 'Tidak ada tambahan karakter';
     ctx.fillStyle = state.hasCharacter ? '#db2777' : '#475569';
     ctx.font = '800 23px "Plus Jakarta Sans", system-ui, sans-serif';
     wrapCanvasText(ctx, charText, valX, curY, maxValW, 30);
@@ -2114,6 +2417,7 @@ async function exportSpecSheetPng() {
 // Export 2: Sticker Preview Only (Transparent PNG)
 async function downloadStickerOnlyPng() {
   try {
+    showToast('Menyiapkan preview sticker PNG...');
     const img = await loadStickerSvgAsImage();
     const canvas = document.createElement('canvas');
     canvas.width = 1600;
@@ -2129,6 +2433,7 @@ async function downloadStickerOnlyPng() {
     a.click();
     showToast('Preview sticker transparan disimpan!');
   } catch (e) {
+    console.error(e);
     showToast('Gagal menyimpan PNG.');
   }
 }
@@ -2138,7 +2443,10 @@ function sendToWhatsApp() {
   const layoutData = calculateSheetLayout();
   const sizesLines = layoutData.perSizeResults.map((res, idx) => {
     const d = res.dims;
-    return `   ${idx + 1}. Tinggi ${d.heightCm.toFixed(1)} cm × Panjang ±${d.widthCm.toFixed(1)} cm (${d.heightMm}×${d.widthMm} mm) — estimasi *±${res.count} pcs* (${res.size.desc})`;
+    const qtyTxt = res.targetQty !== null
+      ? (res.overflow ? `*${res.count}/${res.targetQty} pcs* (penuh)` : `*${res.count} pcs*`)
+      : `estimasi *±${res.count} pcs*`;
+    return `   ${idx + 1}. Tinggi ${d.heightCm.toFixed(1)} cm × Panjang ±${d.widthCm.toFixed(1)} cm (${d.heightMm}×${d.widthMm} mm) — ${qtyTxt} (${res.size.desc})`;
   });
   const charText = state.hasCharacter
     ? `Ya — ${state.characterDesc.trim() || '(akan dijelaskan)'}`
@@ -2150,12 +2458,17 @@ function sendToWhatsApp() {
     const cfg = getLineConfig(0);
     const font = getFontByCode(cfg.fontCode);
     const style = getStyleByCode(cfg.styleCode);
+    const offsetTxt = cfg.styleCode === 'S01'
+      ? 'Tanpa Offset'
+      : cfg.styleCode === 'S03'
+        ? `${cfg.offsetLayers.length} Layer (${cfg.offsetLayers.map((l, i) => `L${i + 1}:${l.width}px`).join(' + ')})`
+        : `${cfg.offsetThickness} px`;
     detailLines = [
       `• *Nama:* ${textLines[0]}`,
       `• *Font:* ${font.code} (${font.name})`,
       `• *Style:* ${style.code} (${style.name})`,
       `• *Kerapatan Huruf:* ${cfg.letterSpacing} px`,
-      `• *Tebal Offset:* ${cfg.styleCode === 'S01' ? 'Tanpa Offset' : cfg.offsetThickness + ' px'}`,
+      `• *Tebal Offset:* ${offsetTxt}`,
       `• *Warna:* ${getColorSummaryTextForConfig(cfg, textLines[0])}`
     ];
   } else {
@@ -2166,7 +2479,11 @@ function sendToWhatsApp() {
         const f = getFontByCode(c.fontCode);
         const st = getStyleByCode(c.styleCode);
         const scPct = Math.round((c.scale || 1) * 100);
-        const offTxt = c.styleCode === 'S01' ? 'Tanpa Offset' : `${c.offsetThickness}px`;
+        const offTxt = c.styleCode === 'S01'
+          ? 'Tanpa Offset'
+          : c.styleCode === 'S03'
+            ? `${c.offsetLayers.length} Layer (${c.offsetLayers.map((l, i) => `L${i + 1}:${l.width}px`).join('+')})`
+            : `${c.offsetThickness}px`;
         return `   *Baris ${idx + 1}:* "${line}" (${scPct}%)\n     Font: ${f.code} (${f.name}) | Style: ${st.code} (${st.name}) | Spasi: ${c.letterSpacing}px | Offset: ${offTxt}\n     Warna: ${getColorSummaryTextForConfig(c, line)}`;
       })
     ];
@@ -2332,6 +2649,7 @@ function bindEvents() {
     dot.addEventListener('click', () => {
       document.querySelectorAll('.bg-dot').forEach(d => d.classList.remove('active'));
       dot.classList.add('active');
+      state.previewBg = dot.dataset.bg;
       els.previewStage.className = `preview-stage ${dot.dataset.bg}`;
     });
   });
@@ -2447,6 +2765,7 @@ function bindEvents() {
     const val = parseFloat(e.target.value);
     if (!isNaN(val) && val > 0) {
       state.heightCm = val;
+      syncAutoPrimarySize();
       updateDimensionReadout();
       renderPreviewMeta();
       renderSpecTable();
